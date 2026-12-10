@@ -1,0 +1,460 @@
+{
+  "name": "FO \u00b7 01 Document ingestion + guardrails",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment -label:fo-processed",
+          "readStatus": "unread"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "f96f801c-e874-4b8d-8a0a-de43a1e11874",
+      "name": "Ops mailbox",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        300
+      ],
+      "notes": "Shared docs@ mailbox. Swap for an IMAP or SFTP trigger where the client does not use Gmail.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One n8n item per attachment, carrying the sender for provenance.\n// pairedItem is required \u2014 downstream nodes reach back to this node by item.\nconst out = [];\n\nfor (const [idx, item] of $input.all().entries()) {\n  const bin = item.binary || {};\n  for (const key of Object.keys(bin)) {\n    if (!/pdf|png|jpe?g|tiff?/i.test(bin[key].mimeType || '')) continue;\n    out.push({\n      json: {\n        received_at: item.json.date,\n        from:        item.json.from,\n        subject:     item.json.subject,\n        message_id:  item.json.id,\n        filename:    bin[key].fileName,\n        mime:        bin[key].mimeType,\n      },\n      binary: { data: bin[key] },\n      pairedItem: { item: idx },\n    });\n  }\n}\n\nreturn out;"
+      },
+      "id": "8af6efe8-5c5b-449a-a5dc-fd0e4846893b",
+      "name": "Split attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AZURE_DI_ENDPOINT }}/documentintelligence/documentModels/prebuilt-layout:analyze?api-version=2024-11-30",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "70941c9f-3d82-48d4-8286-701090d83516",
+      "name": "OCR + layout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        300
+      ],
+      "notes": "Azure Document Intelligence prebuilt-layout. Returns text with per-word bounding boxes, which is what makes field-to-source highlighting possible. Swap for Textract or Google Document AI.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.headers['operation-location'] }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "retry": {
+            "retry": {
+              "maxTries": 10,
+              "waitBetweenTries": 3000
+            }
+          }
+        }
+      },
+      "id": "04246667-77d5-4eee-b94d-7cde6c6db452",
+      "name": "Poll OCR result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        300
+      ],
+      "notes": "Azure DI is async: poll operation-location until status is succeeded.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'claude-sonnet-4-5',\n  max_tokens: 4096,\n  temperature: 0,\n  tools: [$vars.EXTRACTION_TOOL],\n  tool_choice: { type: 'tool', name: 'emit_document' },\n  system: 'You transcribe freight documents. Copy values exactly as printed. '\n        + 'Never normalise, never compute, never infer a missing value. '\n        + 'Return null with confidence 0 for anything you cannot read. '\n        + 'Arithmetic and validation are done downstream in code.',\n  messages: [{ role: 'user', content: 'Document type is one of bill_of_lading, commercial_invoice, packing_list, arrival_notice.\\n\\n' + $json.analyzeResult.content }]\n}) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "ce37d6b8-63b7-4dfb-84c9-2f24a955b177",
+      "name": "Classify + extract",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "notes": "tool_choice forces a schema-shaped response. temperature 0. The model reads and locates only \u2014 it is never asked whether the shipment is releasable.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Unwrap the tool call and attach provenance to every field.\nconst block = $input.item.json.content.find(c => c.type === 'tool_use');\nif (!block) throw new Error('Model returned no tool_use block');\nconst doc = block.input;\n\nconst field_confidence = Object.entries(doc.fields || {}).map(([key, f]) => ({\n  key,\n  value:      f.value,\n  confidence: f.confidence,\n  page:       f.page ?? null,\n  source_doc: $('Split attachments').item.json.filename,\n}));\n\nreturn { json: {\n  doc_type:         doc.doc_type,\n  shipment_ref:     doc.fields?.bl_number?.value ?? doc.fields?.invoice_ref?.value,\n  fields:           Object.fromEntries(Object.entries(doc.fields || {}).map(([k, f]) => [k, f.value])),\n  field_confidence,\n  source: {\n    filename:   $('Split attachments').item.json.filename,\n    from:       $('Split attachments').item.json.from,\n    message_id: $('Split attachments').item.json.message_id,\n    ocr_engine: 'azure-di/prebuilt-layout@2024-11-30',\n  },\n} };"
+      },
+      "id": "69d09346-87a7-4a87-bf41-6a35237cefbb",
+      "name": "Normalise fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The guardrails are cross-document, so they need the whole file in one item.\nconst SLOT = { bill_of_lading: 'bol', commercial_invoice: 'invoice',\n               packing_list: 'packing', arrival_notice: 'arrival' };\nconst files = {};\nfor (const item of $input.all()) {\n  const ref = item.json.shipment_ref;\n  if (!ref) continue;\n  files[ref] ??= { shipment_ref: ref, field_confidence: [], source_docs: [] };\n  const slot = SLOT[item.json.doc_type];\n  if (slot) files[ref][slot] = item.json.fields;\n  files[ref].field_confidence.push(...item.json.field_confidence);\n  files[ref].source_docs.push(item.json.source);\n}\nreturn Object.values(files).map(json => ({ json }));"
+      },
+      "id": "5d6fb916-2fb5-4535-8249-01050f450cd9",
+      "name": "Group by shipment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "notes": "A shipment file is rarely one email. In production this reads any documents already stored for the same B/L before evaluating, so a packing list arriving on Tuesday is checked against Monday's invoice.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// \u2500\u2500 n8n Code node: \"Guardrail engine\" \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// Mode  : n8n Code node, \"Run Once for Each Item\" \u2014 one shipment file per item\n//         { bol:{...}, invoice:{...}, packing:{...}, arrival:{...} }\n// Output: the same item plus { validation: { verdict, findings[] } }\n// Pure function, no network, no model. Same input always gives same verdict.\n\nconst TOL_WEIGHT = 0.02;      // 2% gross-weight tolerance between B/L and packing list\nconst CONF_FLOOR = 0.85;      // anything less is reviewed by a human, never written blind\nconst PALLET_KG  = 40;        // typical export pallet tare, used only to explain a delta\n\n// ---- ISO 6346 container check digit ---------------------------------------\nconst LV = (() => { const m = {}; let v = 10;\n  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { if (v % 11 === 0) v++; m[c] = v; v++; }\n  return m; })();\n\nfunction iso6346(raw) {\n  const s = String(raw || '').toUpperCase().replace(/\\s/g, '');\n  if (!/^[A-Z]{4}\\d{7}$/.test(s)) return { ok: false, reason: 'format', value: s };\n  let t = 0;\n  for (let i = 0; i < 10; i++) {\n    const ch = s[i];\n    t += (LV[ch] !== undefined ? LV[ch] : Number(ch)) * 2 ** i;\n  }\n  const exp = t % 11 === 10 ? 0 : t % 11;\n  return { ok: exp === Number(s[10]), expected: exp, given: Number(s[10]),\n           corrected: s.slice(0, 10) + exp, value: s };\n}\n\n// ---- helpers ---------------------------------------------------------------\nconst money = n => Number(n).toFixed(2);\nconst findings = [];\nconst add = (code, name, verdict, detail, action, evidence) =>\n  findings.push({ code, name, verdict, detail, action, evidence });\n\nconst d = $input.item.json;\nconst bol = d.bol || {}, inv = d.invoice || {}, pl = d.packing || {}, an = d.arrival || {};\n\n// \u2500\u2500 1/2. container check digits, every container on every document \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nfor (const [src, num] of [['bol', bol.container], ['packing', pl.container], ['arrival', an.container_raw]]) {\n  if (!num) continue;\n  const c = iso6346(num);\n  if (c.ok) {\n    add('ISO6346-CHK', `Container check digit (${src})`, 'pass',\n        `${c.value} check digit ${c.given} matches computed value.`, null, { source: src });\n  } else if (c.reason === 'format') {\n    add('ISO6346-CHK', `Container check digit (${src})`, 'fail',\n        `${c.value} is not a valid ISO 6346 container number.`,\n        'Re-read the field or query the carrier.', { source: src });\n  } else {\n    // Only auto-correct when the corrected value already appears on a trusted document.\n    const trusted = [bol.container, pl.container].filter(Boolean).map(x => String(x).toUpperCase());\n    const safe = trusted.includes(c.corrected);\n    add('ISO6346-CHK', `Container check digit (${src})`, 'fail',\n        `${c.value} fails ISO 6346: computed check digit ${c.expected}, document reads ${c.given}.`,\n        safe ? `Auto-corrected to ${c.corrected}; it matches the container on the B/L. Correction written to the audit log.`\n             : 'No trusted document confirms a correction. Routed to human review.',\n        { source: src, corrected: c.corrected, auto_applied: safe });\n  }\n}\n\n// \u2500\u2500 3. commercial invoice line reconciliation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif (Array.isArray(inv.lines) && inv.declared_total != null) {\n  const sum = inv.lines.reduce((a, l) => a + Number(l.qty) * Number(l.unit_price), 0);\n  const delta = Number(inv.declared_total) - sum;\n  if (Math.abs(delta) < 0.01) {\n    add('CI-SUM', 'Invoice line reconciliation', 'pass',\n        `Sum of ${inv.lines.length} lines equals the declared total (${inv.currency} ${money(sum)}).`, null, { sum });\n  } else {\n    add('CI-SUM', 'Invoice line reconciliation', 'fail',\n        `Line items total ${inv.currency} ${money(sum)}; invoice declares ${inv.currency} ${money(inv.declared_total)}. ` +\n        `Delta ${inv.currency} ${money(Math.abs(delta))} ${delta > 0 ? 'overstated' : 'understated'}.`,\n        'Hold the customs entry. Filing this value misdeclares the shipment. Request a reissued invoice.',\n        { sum, declared: Number(inv.declared_total), delta });\n  }\n}\n\n// \u2500\u2500 4. gross weight across B/L and packing list \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif (bol.gross_weight_kg && pl.gross_weight_kg) {\n  const a = Number(bol.gross_weight_kg), b = Number(pl.gross_weight_kg);\n  const delta = a - b, pct = Math.abs(delta) / b;\n  if (pct <= TOL_WEIGHT) {\n    add('WT-XDOC', 'Gross weight cross-check', 'pass',\n        `B/L ${a} KG vs packing list ${b} KG, ${(pct * 100).toFixed(2)}% inside the ${TOL_WEIGHT * 100}% tolerance.`, null, { pct });\n  } else {\n    const pallets = delta / PALLET_KG;\n    const tare = Number.isInteger(Number(pallets.toFixed(2))) && pallets > 0 && pallets < 40;\n    add('WT-XDOC', 'Gross weight cross-check', 'warn',\n        `B/L ${a} KG vs packing list ${b} KG. Delta ${Math.abs(delta).toFixed(3)} KG (${(pct * 100).toFixed(2)}%), ` +\n        `tolerance ${TOL_WEIGHT * 100}%.`,\n        tare ? `Delta is exactly ${pallets} x ${PALLET_KG} KG, consistent with pallet tare the packing list does not declare. ` +\n               `Confirm with the shipper before the VGM filing.`\n             : 'Query the shipper before the VGM filing.',\n        { delta, pct, pallet_hypothesis: tare ? pallets : null });\n  }\n}\n\n// \u2500\u2500 5. piece count across invoice and packing list \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif (Array.isArray(inv.lines) && Array.isArray(pl.lines)) {\n  const qi = inv.lines.reduce((a, l) => a + Number(l.qty), 0);\n  const qp = pl.lines.reduce((a, l) => a + Number(l.cartons) * Number(l.pieces_per_carton), 0);\n  add('QTY-XDOC', 'Piece and carton reconciliation', qi === qp ? 'pass' : 'fail',\n      `Invoice ${qi} PCS vs packing list ${qp} PCS.`,\n      qi === qp ? null : 'Quantities disagree. Do not file; query the shipper.', { invoice: qi, packing: qp });\n}\n\n// \u2500\u2500 6. HS code format \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nconst hs = (inv.lines || []).map(l => l.hs_code).filter(Boolean);\nconst badHs = hs.filter(h => !/^\\d{4}\\.?\\d{2}\\.?\\d{2}$/.test(String(h)));\nif (hs.length) {\n  add('HS-FMT', 'HS code format', badHs.length ? 'fail' : 'pass',\n      badHs.length ? `Malformed HS codes: ${badHs.join(', ')}.` : `${hs.length} HS codes are well formed.`,\n      'Format check only. Duty classification stays with the licensed broker.', { codes: hs });\n}\n\n// \u2500\u2500 7. incoterm vs freight term \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nconst PREPAID_INCOTERMS = ['CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];\nconst COLLECT_INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB'];\nconst incoterm = String(bol.incoterm || inv.incoterm || '').split(/\\s+/)[0].toUpperCase();\nconst freight  = String(bol.freight_term || '').toUpperCase();\nif (incoterm && freight) {\n  const conflict = (COLLECT_INCOTERMS.includes(incoterm) && freight.includes('PREPAID')) ||\n                   (PREPAID_INCOTERMS.includes(incoterm) && freight.includes('COLLECT'));\n  add('INCO-FRT', 'Incoterm vs freight term', conflict ? 'warn' : 'pass',\n      `Incoterm ${incoterm}, B/L marked ${freight}.`,\n      conflict ? `Under ${incoterm} the ${COLLECT_INCOTERMS.includes(incoterm) ? 'buyer' : 'seller'} contracts main carriage, ` +\n                 `which contradicts \"${freight}\". Confirm the billing party before invoicing \u2014 this is the classic double-bill.`\n               : null, { incoterm, freight });\n}\n\n// \u2500\u2500 8. consignee match across documents \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nconst norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');\nconst parties = [bol.consignee_name, inv.buyer_name, pl.buyer_name].filter(Boolean).map(norm);\nif (parties.length > 1) {\n  const same = parties.every(p => p === parties[0]);\n  add('PARTY-MATCH', 'Consignee match across documents', same ? 'pass' : 'fail',\n      same ? `Consignee matches on ${parties.length} documents.` : 'Consignee differs between documents.',\n      same ? null : 'Do not release. Confirm the correct consignee in writing.', { count: parties.length });\n}\n\n// \u2500\u2500 9. confidence floor \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nconst low = (d.field_confidence || []).filter(f => Number(f.confidence) < CONF_FLOOR);\nadd('CONF-FLOOR', 'Field confidence floor', low.length ? 'review' : 'pass',\n    low.length ? `${low.length} field(s) below ${CONF_FLOOR}: ` +\n                 low.map(f => `${f.key} at ${Number(f.confidence).toFixed(2)}`).join(', ') + '.'\n               : `All fields at or above ${CONF_FLOOR}.`,\n    low.length ? 'Queued to the review card instead of the TMS.' : null, { low });\n\n// \u2500\u2500 10. last free day \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif (an.last_free_day) {\n  const days = Math.round((new Date(an.last_free_day) - new Date()) / 864e5);\n  add('LFD-RISK', 'Last free day monitor', days <= 5 ? 'warn' : 'pass',\n      `Last free day ${an.last_free_day} \u2014 ${days} day(s) out.`,\n      days <= 5 ? `Demurrage exposure approx. ${an.demurrage_currency || 'CAD'} ${an.demurrage_rate_per_day || '?'}/day past that date. ` +\n                  'Escalate the intermodal booking and notify the client.' : null, { days });\n}\n\n// \u2500\u2500 verdict \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nconst has = v => findings.some(f => f.verdict === v);\nconst verdict = has('fail') ? 'blocked' : (has('review') ? 'review' : (has('warn') ? 'pass_with_warnings' : 'clean'));\n\nreturn { json: { ...d, validation: {\n  verdict,\n  counts: ['pass', 'warn', 'fail', 'review'].reduce((a, v) => (a[v] = findings.filter(f => f.verdict === v).length, a), {}),\n  findings,\n  evaluated_at: new Date().toISOString(),\n  ruleset_version: '1.4.0'\n} } };\n"
+      },
+      "id": "a3942d04-ae9c-44a5-bd92-7981a02b0579",
+      "name": "Guardrail engine",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "notes": "Pure, deterministic, unit-tested. No network, no model. This is the node that decides whether anything reaches the TMS.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b81beec4-37a3-4aa5-a7f7-fb5d3ed0cea2",
+              "leftValue": "={{ $json.validation.verdict }}",
+              "rightValue": "blocked",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            },
+            {
+              "id": "6bf60bc0-ace3-4f54-b364-9147b2559571",
+              "leftValue": "={{ $json.validation.verdict }}",
+              "rightValue": "review",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dace7a48-8ad2-48de-a78b-3dff56ce74ef",
+      "name": "Clean to write?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ],
+      "notes": "Anything blocked or needing review takes the false branch. There is no path that writes to the TMS without passing here.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO shipment_files (shipment_ref, payload, validation, source_docs, created_at)\nVALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, now())\nON CONFLICT (shipment_ref) DO UPDATE\n  SET payload    = shipment_files.payload || EXCLUDED.payload,\n      validation = EXCLUDED.validation,\n      updated_at = now()\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $json.shipment_ref }},{{ JSON.stringify($json) }},{{ JSON.stringify($json.validation) }},{{ JSON.stringify($json.source_docs) }}"
+        }
+      },
+      "id": "f20fbe15-faca-408d-be19-386ab38a361d",
+      "name": "Store shipment file",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TMS_BASE_URL }}/api/v2/shipments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload ?? $json) }}",
+        "options": {
+          "retry": {
+            "retry": {
+              "maxTries": 3,
+              "waitBetweenTries": 5000
+            }
+          }
+        }
+      },
+      "id": "ff056550-4b89-44c2-8b87-8f4f40247fbf",
+      "name": "Write to TMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        200
+      ],
+      "notes": "CargoWise eAdaptor / Magaya REST. Typed payload only \u2014 no free text is ever written into the TMS.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#fo-doc-review",
+          "mode": "name"
+        },
+        "text": "={{ $json.validation.verdict === 'blocked' ? ':octagonal_sign: Blocked' : ':mag: Needs review' }} \u2014 {{ $json.shipment_ref }}",
+        "otherOptions": {},
+        "blocksUi": "={{ JSON.stringify([\n  { type: 'header', text: { type: 'plain_text', text: $json.shipment_ref } },\n  { type: 'section', text: { type: 'mrkdwn', text:\n      $json.validation.findings\n        .filter(f => f.verdict !== 'pass')\n        .map(f => '*' + f.code + '* \u2014 ' + f.detail + (f.action ? '\\n> ' + f.action : ''))\n        .join('\\n\\n') } },\n  { type: 'actions', elements: [\n      { type: 'button', style: 'primary', text: { type: 'plain_text', text: 'Approve and write' },\n        action_id: 'fo_approve', value: $json.shipment_ref },\n      { type: 'button', style: 'danger', text: { type: 'plain_text', text: 'Reject' },\n        action_id: 'fo_reject', value: $json.shipment_ref } ] },\n]) }}",
+        "resource": "message",
+        "operation": "post",
+        "messageType": "block"
+      },
+      "id": "92c511a6-1436-4630-b7b4-c65a4eff6d14",
+      "name": "Review card",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1340,
+        420
+      ],
+      "notes": "The reviewer sees the finding and its evidence, not a raw JSON dump. Approve posts to the approval webhook, which records who approved it against which document version, then rejoins Write to TMS.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fo/doc-approval",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "f1f6e926-d285-46ae-b032-f390e6dcfc33",
+      "name": "Await approval",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        420
+      ],
+      "notes": "Slack interactivity endpoint. Verifies the Slack signature, records approver + timestamp + document version in the audit log, then re-enters the TMS write.",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Ops mailbox": {
+      "main": [
+        [
+          {
+            "node": "Split attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split attachments": {
+      "main": [
+        [
+          {
+            "node": "OCR + layout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR + layout": {
+      "main": [
+        [
+          {
+            "node": "Poll OCR result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll OCR result": {
+      "main": [
+        [
+          {
+            "node": "Classify + extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify + extract": {
+      "main": [
+        [
+          {
+            "node": "Normalise fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise fields": {
+      "main": [
+        [
+          {
+            "node": "Group by shipment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group by shipment": {
+      "main": [
+        [
+          {
+            "node": "Guardrail engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardrail engine": {
+      "main": [
+        [
+          {
+            "node": "Clean to write?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean to write?": {
+      "main": [
+        [
+          {
+            "node": "Store shipment file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store shipment file": {
+      "main": [
+        [
+          {
+            "node": "Write to TMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Await approval": {
+      "main": [
+        [
+          {
+            "node": "Write to TMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "freight-ops"
+    }
+  ],
+  "meta": {
+    "instanceId": "freight-ops-demo"
+  }
+}

@@ -1,0 +1,442 @@
+{
+  "name": "FO \u00b7 02 Carrier events + exception rules",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fo/carrier-events",
+        "responseMode": "onReceived",
+        "responseCode": 202,
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "ad69b43f-de82-4ea0-9e99-20101aa3a3f5",
+      "name": "Carrier event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        300
+      ],
+      "notes": "Terminal49 / Vizion push events here. Responds 202 immediately \u2014 never make a visibility provider wait on your pipeline.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Providers replay events. An event hash makes the whole lane idempotent.\nconst crypto = require('crypto');\nconst e = $input.item.json.body ?? $input.item.json;\n\nconst hash = crypto.createHash('sha256').update([\n  e.container_number, e.event_code, e.event_timestamp, e.location_code,\n].join('|')).digest('hex');\n\nreturn { json: { ...e, event_hash: hash } };"
+      },
+      "id": "43defc55-ba5c-4768-bc35-a231f1b9224c",
+      "name": "Verify + dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO carrier_events_seen (event_hash, seen_at)\nVALUES ($1, now())\nON CONFLICT (event_hash) DO NOTHING\nRETURNING event_hash;",
+        "options": {
+          "queryReplacement": "={{ $json.event_hash }}"
+        }
+      },
+      "id": "f1db0309-0c42-46eb-98be-59dc0050c27d",
+      "name": "Seen before?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        -220,
+        300
+      ],
+      "notes": "Marks the event seen BEFORE it is processed. If the lane errors downstream the event is dropped. Acceptable only because the provider also exposes a full event history endpoint \u2014 a nightly reconciliation job replays anything missing. Without that job, move this insert after 'Append event'.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "daebdd84-7378-4208-adc5-82ca74d3c258",
+              "leftValue": "={{ $json.event_hash }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0df5b63d-5a48-45b1-81f2-83e8f0b276a0",
+      "name": "New event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Every carrier names the same event differently. Normalise once, here,\n// so nothing downstream ever parses a carrier's prose.\nconst e = $('Verify + dedupe').item.json;\n\nconst DCSA = {\n  GTOT: 'Gate out',   GTIN: 'Gate in',\n  LOAD: 'Loaded',     DISC: 'Discharged',\n  DEPA: 'Departure',  ARRI: 'Arrival',\n};\n\n// Carrier-specific descriptions seen in the wild, mapped to DCSA codes.\nconst ALIASES = {\n  'empty out':                 ['GTOT', 'EMPTY'],\n  'empty container release':   ['GTOT', 'EMPTY'],\n  'gate out empty':            ['GTOT', 'EMPTY'],\n  'full in':                   ['GTIN', 'FULL'],\n  'gate in full':              ['GTIN', 'FULL'],\n  'received at port of load':  ['GTIN', 'FULL'],\n  'loaded on vessel':          ['LOAD', 'FULL'],\n  'vessel departure':          ['DEPA', 'FULL'],\n  'vessel arrival':            ['ARRI', 'FULL'],\n  'discharged from vessel':    ['DISC', 'FULL'],\n  'full out':                  ['GTOT', 'FULL'],\n  'empty returned':            ['GTIN', 'EMPTY'],\n};\n\nlet code = (e.event_code || '').toUpperCase();\nlet empty = e.empty_indicator_code || null;\nif (!DCSA[code]) {\n  const hit = ALIASES[(e.description || '').trim().toLowerCase()];\n  if (hit) { [code, empty] = hit; }\n}\n\nif (!DCSA[code]) {\n  // Never guess. An unmapped description is a data problem, not a milestone.\n  return { json: { ...e, dcsa_code: null, unmapped: true } };\n}\n\nreturn { json: {\n  container:      e.container_number,\n  bl_number:      e.bill_of_lading,\n  dcsa_code:      code,\n  dcsa_name:      DCSA[code],\n  classifier:     (e.event_classifier_code || 'ACT').toUpperCase(), // ACT | PLN | EST\n  empty_indicator: empty,\n  location_code:  e.location_code,   // UN/LOCODE\n  location_name:  e.location_name,\n  occurred_at:    e.event_timestamp,\n  vessel:         e.vessel_name ?? null,\n  voyage:         e.voyage_number ?? null,\n  carrier:        e.carrier_scac,\n  event_hash:     e.event_hash,\n  raw:            e,\n} };"
+      },
+      "id": "f598cd77-90f1-4fa7-b710-161e16b922e3",
+      "name": "Normalise to DCSA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ],
+      "notes": "DCSA event codes: GTOT, GTIN, LOAD, DISC, DEPA, ARRI, with ACT/PLN/EST classifiers. An unmapped carrier description is flagged, never guessed at.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO shipment_events\n  (container, bl_number, dcsa_code, classifier, empty_indicator,\n   location_code, occurred_at, carrier, event_hash, raw)\nVALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10::jsonb)\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $json.container }},{{ $json.bl_number }},{{ $json.dcsa_code }},{{ $json.classifier }},{{ $json.empty_indicator }},{{ $json.location_code }},{{ $json.occurred_at }},{{ $json.carrier }},{{ $json.event_hash }},{{ JSON.stringify($json.raw) }}"
+        }
+      },
+      "id": "b5eca4df-b022-4994-9b0e-2477f53d707a",
+      "name": "Append event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        550,
+        220
+      ],
+      "notes": "Append-only. Events are never updated in place \u2014 a corrected ETA is a new row, so the history of what you told the client stays reconstructable.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Deterministic exception rules over the event just stored.\nconst e = $('Normalise to DCSA').item.json;\nconst ex = [];\nconst DAY = 864e5;\n\nconst lfd = e.raw.last_free_day ? new Date(e.raw.last_free_day) : null;\nconst eta = e.raw.eta ? new Date(e.raw.eta) : null;\nconst proforma = e.raw.original_eta ? new Date(e.raw.original_eta) : null;\n\n// 1. Demurrage clock started and the box has not moved.\nif (e.dcsa_code === 'DISC' && lfd) {\n  const days = Math.round((lfd - new Date(e.occurred_at)) / DAY);\n  if (days <= 5) ex.push({\n    rule: 'LFD-RISK', severity: days <= 2 ? 'critical' : 'warn',\n    message: `Last free day ${e.raw.last_free_day} \u2014 ${days} day(s) after discharge.`,\n    exposure_per_day: e.raw.demurrage_rate_per_day ?? null,\n  });\n}\n\n// 2. ETA moved materially against the proforma the client was quoted.\nif (eta && proforma) {\n  const slip = Math.round((eta - proforma) / DAY);\n  if (Math.abs(slip) >= 2) ex.push({\n    rule: 'ETA-SLIP', severity: Math.abs(slip) >= 5 ? 'critical' : 'warn',\n    message: `ETA moved ${slip > 0 ? slip + ' day(s) later' : Math.abs(slip) + ' day(s) earlier'} `\n           + `(${proforma.toISOString().slice(0,10)} \u2192 ${eta.toISOString().slice(0,10)}).`,\n  });\n}\n\n// 3. Any hold at all.\nfor (const h of e.raw.holds ?? []) {\n  if (String(h.status).toUpperCase() !== 'RELEASED') ex.push({\n    rule: 'HOLD', severity: 'critical',\n    message: `${h.type} hold: ${h.status}.`,\n  });\n}\n\n// 4. Silence. A box that has left but reported nothing for a week is a data gap,\n//    and a data gap you have not noticed is the one that reaches the client first.\nif (e.dcsa_code === 'DEPA' && e.raw.days_since_last_event >= 7) ex.push({\n  rule: 'FEED-STALE', severity: 'warn',\n  message: `No carrier event in ${e.raw.days_since_last_event} days. Verify against the carrier portal.`,\n});\n\nreturn { json: { ...e, exceptions: ex, has_exception: ex.length > 0 } };"
+      },
+      "id": "336687ba-6f25-4e94-9a1a-868905a569a2",
+      "name": "Evaluate exceptions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        770,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "baf56838-3e23-4259-bb28-9a75c9b05a96",
+              "leftValue": "={{ $json.has_exception }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "53e1f3f3-bbf2-4f91-b5bd-8ee1eada5740",
+      "name": "Exception raised",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        990,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#fo-exceptions",
+          "mode": "name"
+        },
+        "text": "={{ $json.exceptions.some(x => x.severity === 'critical') ? ':rotating_light:' : ':warning:' }} {{ $json.container }} ({{ $json.bl_number }}) \u2014 {{ $json.exceptions.map(x => x.message).join(' \u00b7 ') }}",
+        "otherOptions": {},
+        "resource": "message",
+        "operation": "post"
+      },
+      "id": "d3abd2b1-46a3-46c0-86bc-b6079a82778f",
+      "name": "Alert ops",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        1210,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: 'claude-sonnet-4-5',\n  max_tokens: 900,\n  temperature: 0.2,\n  system: 'You write short shipment updates for a freight forwarder\\'s clients. '\n        + 'Use only the facts in the payload. Never estimate a date that is not given. '\n        + 'Use the DCSA event name exactly \u2014 \"arrived\" never means \"available for pickup\". '\n        + 'State any action the client must take first, in one sentence.',\n  messages: [{ role: 'user', content: JSON.stringify($json) }]\n}) }}",
+        "options": {}
+      },
+      "id": "ae1fcb6d-3cd6-4552-848c-82f1f3063aa9",
+      "name": "Draft client update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1210,
+        300
+      ],
+      "notes": "Composition only \u2014 every figure it may use is already in the payload. Drafts are held for approval until the client has been on the automated updates for a full cycle.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO client_updates (container, bl_number, body, status, created_at)\nVALUES ($1,$2,$3,'queued',now())\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ $json.container }},{{ $json.bl_number }},{{ $json.content[0].text }}"
+        }
+      },
+      "id": "a1fc7f62-423a-4d35-898c-69c0ac089fb5",
+      "name": "Hold for send",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1430,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#fo-data-quality",
+          "mode": "name"
+        },
+        "text": "=:grey_question: Unmapped carrier event from {{ $json.carrier_scac }}: \"{{ $json.description }}\" \u2014 add to the DCSA alias table.",
+        "otherOptions": {},
+        "resource": "message",
+        "operation": "post"
+      },
+      "id": "81ad8346-e433-475f-8cf5-c1248b14cf65",
+      "name": "Unmapped event",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        550,
+        440
+      ],
+      "notes": "Every unmapped description is a gap in the alias table. Surfacing them is how the mapping gets complete instead of quietly wrong.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "feb6bdad-d6c6-4396-8cd9-88116aada5e1",
+              "leftValue": "={{ $json.dcsa_code }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "80b53a7e-6101-41de-9e59-c16579172376",
+      "name": "Mapped to DCSA?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        330,
+        300
+      ],
+      "notes": "An unmapped carrier description is a gap in the alias table, not a milestone. It is never appended to the event log.",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Carrier event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify + dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify + dedupe": {
+      "main": [
+        [
+          {
+            "node": "Seen before?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seen before?": {
+      "main": [
+        [
+          {
+            "node": "New event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New event": {
+      "main": [
+        [
+          {
+            "node": "Normalise to DCSA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Normalise to DCSA": {
+      "main": [
+        [
+          {
+            "node": "Mapped to DCSA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append event": {
+      "main": [
+        [
+          {
+            "node": "Evaluate exceptions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate exceptions": {
+      "main": [
+        [
+          {
+            "node": "Exception raised",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exception raised": {
+      "main": [
+        [
+          {
+            "node": "Alert ops",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Draft client update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Draft client update": {
+      "main": [
+        [
+          {
+            "node": "Hold for send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mapped to DCSA?": {
+      "main": [
+        [
+          {
+            "node": "Append event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unmapped event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "freight-ops"
+    }
+  ],
+  "meta": {
+    "instanceId": "freight-ops-demo"
+  }
+}

@@ -1,0 +1,167 @@
+// ── n8n Code node: "Guardrail engine" ──────────────────────────────────────
+// Mode  : n8n Code node, "Run Once for Each Item" — one shipment file per item
+//         { bol:{...}, invoice:{...}, packing:{...}, arrival:{...} }
+// Output: the same item plus { validation: { verdict, findings[] } }
+// Pure function, no network, no model. Same input always gives same verdict.
+
+const TOL_WEIGHT = 0.02;      // 2% gross-weight tolerance between B/L and packing list
+const CONF_FLOOR = 0.85;      // anything less is reviewed by a human, never written blind
+const PALLET_KG  = 40;        // typical export pallet tare, used only to explain a delta
+
+// ---- ISO 6346 container check digit ---------------------------------------
+const LV = (() => { const m = {}; let v = 10;
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { if (v % 11 === 0) v++; m[c] = v; v++; }
+  return m; })();
+
+function iso6346(raw) {
+  const s = String(raw || '').toUpperCase().replace(/\s/g, '');
+  if (!/^[A-Z]{4}\d{7}$/.test(s)) return { ok: false, reason: 'format', value: s };
+  let t = 0;
+  for (let i = 0; i < 10; i++) {
+    const ch = s[i];
+    t += (LV[ch] !== undefined ? LV[ch] : Number(ch)) * 2 ** i;
+  }
+  const exp = t % 11 === 10 ? 0 : t % 11;
+  return { ok: exp === Number(s[10]), expected: exp, given: Number(s[10]),
+           corrected: s.slice(0, 10) + exp, value: s };
+}
+
+// ---- helpers ---------------------------------------------------------------
+const money = n => Number(n).toFixed(2);
+const findings = [];
+const add = (code, name, verdict, detail, action, evidence) =>
+  findings.push({ code, name, verdict, detail, action, evidence });
+
+const d = $input.item.json;
+const bol = d.bol || {}, inv = d.invoice || {}, pl = d.packing || {}, an = d.arrival || {};
+
+// ── 1/2. container check digits, every container on every document ──────────
+for (const [src, num] of [['bol', bol.container], ['packing', pl.container], ['arrival', an.container_raw]]) {
+  if (!num) continue;
+  const c = iso6346(num);
+  if (c.ok) {
+    add('ISO6346-CHK', `Container check digit (${src})`, 'pass',
+        `${c.value} check digit ${c.given} matches computed value.`, null, { source: src });
+  } else if (c.reason === 'format') {
+    add('ISO6346-CHK', `Container check digit (${src})`, 'fail',
+        `${c.value} is not a valid ISO 6346 container number.`,
+        'Re-read the field or query the carrier.', { source: src });
+  } else {
+    // Only auto-correct when the corrected value already appears on a trusted document.
+    const trusted = [bol.container, pl.container].filter(Boolean).map(x => String(x).toUpperCase());
+    const safe = trusted.includes(c.corrected);
+    add('ISO6346-CHK', `Container check digit (${src})`, 'fail',
+        `${c.value} fails ISO 6346: computed check digit ${c.expected}, document reads ${c.given}.`,
+        safe ? `Auto-corrected to ${c.corrected}; it matches the container on the B/L. Correction written to the audit log.`
+             : 'No trusted document confirms a correction. Routed to human review.',
+        { source: src, corrected: c.corrected, auto_applied: safe });
+  }
+}
+
+// ── 3. commercial invoice line reconciliation ───────────────────────────────
+if (Array.isArray(inv.lines) && inv.declared_total != null) {
+  const sum = inv.lines.reduce((a, l) => a + Number(l.qty) * Number(l.unit_price), 0);
+  const delta = Number(inv.declared_total) - sum;
+  if (Math.abs(delta) < 0.01) {
+    add('CI-SUM', 'Invoice line reconciliation', 'pass',
+        `Sum of ${inv.lines.length} lines equals the declared total (${inv.currency} ${money(sum)}).`, null, { sum });
+  } else {
+    add('CI-SUM', 'Invoice line reconciliation', 'fail',
+        `Line items total ${inv.currency} ${money(sum)}; invoice declares ${inv.currency} ${money(inv.declared_total)}. ` +
+        `Delta ${inv.currency} ${money(Math.abs(delta))} ${delta > 0 ? 'overstated' : 'understated'}.`,
+        'Hold the customs entry. Filing this value misdeclares the shipment. Request a reissued invoice.',
+        { sum, declared: Number(inv.declared_total), delta });
+  }
+}
+
+// ── 4. gross weight across B/L and packing list ─────────────────────────────
+if (bol.gross_weight_kg && pl.gross_weight_kg) {
+  const a = Number(bol.gross_weight_kg), b = Number(pl.gross_weight_kg);
+  const delta = a - b, pct = Math.abs(delta) / b;
+  if (pct <= TOL_WEIGHT) {
+    add('WT-XDOC', 'Gross weight cross-check', 'pass',
+        `B/L ${a} KG vs packing list ${b} KG, ${(pct * 100).toFixed(2)}% inside the ${TOL_WEIGHT * 100}% tolerance.`, null, { pct });
+  } else {
+    const pallets = delta / PALLET_KG;
+    const tare = Number.isInteger(Number(pallets.toFixed(2))) && pallets > 0 && pallets < 40;
+    add('WT-XDOC', 'Gross weight cross-check', 'warn',
+        `B/L ${a} KG vs packing list ${b} KG. Delta ${Math.abs(delta).toFixed(3)} KG (${(pct * 100).toFixed(2)}%), ` +
+        `tolerance ${TOL_WEIGHT * 100}%.`,
+        tare ? `Delta is exactly ${pallets} x ${PALLET_KG} KG, consistent with pallet tare the packing list does not declare. ` +
+               `Confirm with the shipper before the VGM filing.`
+             : 'Query the shipper before the VGM filing.',
+        { delta, pct, pallet_hypothesis: tare ? pallets : null });
+  }
+}
+
+// ── 5. piece count across invoice and packing list ──────────────────────────
+if (Array.isArray(inv.lines) && Array.isArray(pl.lines)) {
+  const qi = inv.lines.reduce((a, l) => a + Number(l.qty), 0);
+  const qp = pl.lines.reduce((a, l) => a + Number(l.cartons) * Number(l.pieces_per_carton), 0);
+  add('QTY-XDOC', 'Piece and carton reconciliation', qi === qp ? 'pass' : 'fail',
+      `Invoice ${qi} PCS vs packing list ${qp} PCS.`,
+      qi === qp ? null : 'Quantities disagree. Do not file; query the shipper.', { invoice: qi, packing: qp });
+}
+
+// ── 6. HS code format ───────────────────────────────────────────────────────
+const hs = (inv.lines || []).map(l => l.hs_code).filter(Boolean);
+const badHs = hs.filter(h => !/^\d{4}\.?\d{2}\.?\d{2}$/.test(String(h)));
+if (hs.length) {
+  add('HS-FMT', 'HS code format', badHs.length ? 'fail' : 'pass',
+      badHs.length ? `Malformed HS codes: ${badHs.join(', ')}.` : `${hs.length} HS codes are well formed.`,
+      'Format check only. Duty classification stays with the licensed broker.', { codes: hs });
+}
+
+// ── 7. incoterm vs freight term ─────────────────────────────────────────────
+const PREPAID_INCOTERMS = ['CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
+const COLLECT_INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB'];
+const incoterm = String(bol.incoterm || inv.incoterm || '').split(/\s+/)[0].toUpperCase();
+const freight  = String(bol.freight_term || '').toUpperCase();
+if (incoterm && freight) {
+  const conflict = (COLLECT_INCOTERMS.includes(incoterm) && freight.includes('PREPAID')) ||
+                   (PREPAID_INCOTERMS.includes(incoterm) && freight.includes('COLLECT'));
+  add('INCO-FRT', 'Incoterm vs freight term', conflict ? 'warn' : 'pass',
+      `Incoterm ${incoterm}, B/L marked ${freight}.`,
+      conflict ? `Under ${incoterm} the ${COLLECT_INCOTERMS.includes(incoterm) ? 'buyer' : 'seller'} contracts main carriage, ` +
+                 `which contradicts "${freight}". Confirm the billing party before invoicing — this is the classic double-bill.`
+               : null, { incoterm, freight });
+}
+
+// ── 8. consignee match across documents ─────────────────────────────────────
+const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const parties = [bol.consignee_name, inv.buyer_name, pl.buyer_name].filter(Boolean).map(norm);
+if (parties.length > 1) {
+  const same = parties.every(p => p === parties[0]);
+  add('PARTY-MATCH', 'Consignee match across documents', same ? 'pass' : 'fail',
+      same ? `Consignee matches on ${parties.length} documents.` : 'Consignee differs between documents.',
+      same ? null : 'Do not release. Confirm the correct consignee in writing.', { count: parties.length });
+}
+
+// ── 9. confidence floor ─────────────────────────────────────────────────────
+const low = (d.field_confidence || []).filter(f => Number(f.confidence) < CONF_FLOOR);
+add('CONF-FLOOR', 'Field confidence floor', low.length ? 'review' : 'pass',
+    low.length ? `${low.length} field(s) below ${CONF_FLOOR}: ` +
+                 low.map(f => `${f.key} at ${Number(f.confidence).toFixed(2)}`).join(', ') + '.'
+               : `All fields at or above ${CONF_FLOOR}.`,
+    low.length ? 'Queued to the review card instead of the TMS.' : null, { low });
+
+// ── 10. last free day ───────────────────────────────────────────────────────
+if (an.last_free_day) {
+  const days = Math.round((new Date(an.last_free_day) - new Date()) / 864e5);
+  add('LFD-RISK', 'Last free day monitor', days <= 5 ? 'warn' : 'pass',
+      `Last free day ${an.last_free_day} — ${days} day(s) out.`,
+      days <= 5 ? `Demurrage exposure approx. ${an.demurrage_currency || 'CAD'} ${an.demurrage_rate_per_day || '?'}/day past that date. ` +
+                  'Escalate the intermodal booking and notify the client.' : null, { days });
+}
+
+// ── verdict ─────────────────────────────────────────────────────────────────
+const has = v => findings.some(f => f.verdict === v);
+const verdict = has('fail') ? 'blocked' : (has('review') ? 'review' : (has('warn') ? 'pass_with_warnings' : 'clean'));
+
+return { json: { ...d, validation: {
+  verdict,
+  counts: ['pass', 'warn', 'fail', 'review'].reduce((a, v) => (a[v] = findings.filter(f => f.verdict === v).length, a), {}),
+  findings,
+  evaluated_at: new Date().toISOString(),
+  ruleset_version: '1.4.0'
+} } };

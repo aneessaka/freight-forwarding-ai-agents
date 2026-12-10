@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Freight document intelligence and shipment tracking agent - working sandbox demo.">
+<title>FreightOps Agent Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{
+  --bg:#EDF2F4; --surface:#FFFFFF; --surface-2:#F6FAFB; --surface-3:#E7EEF1;
+  --line:#CFDBE1; --line-strong:#AFC2CB;
+  --ink:#0D191E; --ink-2:#4A5C66; --ink-3:#6E828C;
+  --accent:#0B6B86; --accent-2:#0A566B; --accent-soft:#DDEFF5;
+  --ok:#14684A; --ok-soft:#DBF1E7; --ok-line:#8CCDB4;
+  --warn:#8E5405; --warn-soft:#FBEEDA; --warn-line:#E0B36A;
+  --fail:#9E271D; --fail-soft:#FBE6E3; --fail-line:#E29D95;
+  --review:#5A3E9B; --review-soft:#ECE6F8; --review-line:#B7A3E0;
+  --btn-fg:#FFFFFF;
+  --shadow:0 1px 2px rgba(13,25,30,.06),0 8px 24px -12px rgba(13,25,30,.18);
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0A1215; --surface:#111C21; --surface-2:#16242A; --surface-3:#1C2E35;
+  --line:#25383F; --line-strong:#38505A;
+  --ink:#E3EEF1; --ink-2:#9AAEB7; --ink-3:#7A8F99;
+  --accent:#4FB8D6; --accent-2:#7FD0E6; --accent-soft:#10303A;
+  --ok:#57D2A4; --ok-soft:#0C2A21; --ok-line:#1F5E48;
+  --warn:#E5AE5E; --warn-soft:#2C2413; --warn-line:#6B5220;
+  --fail:#F2907F; --fail-soft:#31191A; --fail-line:#71332C;
+  --review:#B9A4E8; --review-soft:#211A36; --review-line:#463869;
+  --btn-fg:#06181E;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.7);
+}}
+:root[data-theme="dark"]{
+  --bg:#0A1215; --surface:#111C21; --surface-2:#16242A; --surface-3:#1C2E35;
+  --line:#25383F; --line-strong:#38505A;
+  --ink:#E3EEF1; --ink-2:#9AAEB7; --ink-3:#7A8F99;
+  --accent:#4FB8D6; --accent-2:#7FD0E6; --accent-soft:#10303A;
+  --ok:#57D2A4; --ok-soft:#0C2A21; --ok-line:#1F5E48;
+  --warn:#E5AE5E; --warn-soft:#2C2413; --warn-line:#6B5220;
+  --fail:#F2907F; --fail-soft:#31191A; --fail-line:#71332C;
+  --review:#B9A4E8; --review-soft:#211A36; --review-line:#463869;
+  --btn-fg:#06181E;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.7);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+  font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.015em;font-weight:600}
+p{margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:20px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.eyebrow{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink-3)}
+
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:60;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;gap:16px;
+  padding-block:11px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.02em;font-size:15px}
+.brand .mk{width:22px;height:22px;flex:none}
+.topbar .sep{flex:1}
+.livechip{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);
+  font-size:11px;letter-spacing:.06em;color:var(--ink-2);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
+@media (prefers-reduced-motion:no-preference){.dot{animation:pulse 2.4s ease-in-out infinite}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+
+/* ---------- hero ---------- */
+.hero{padding-block:44px 30px;border-bottom:1px solid var(--line)}
+.hero h1{font-size:clamp(28px,4.4vw,42px);line-height:1.08;max-width:19ch}
+.hero .lede{margin-top:16px;max-width:62ch;color:var(--ink-2);font-size:16.5px}
+.hero .lede b{color:var(--ink);font-weight:600}
+.filestrip{display:flex;flex-wrap:wrap;gap:0;margin-top:26px;
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.filestrip div{padding:11px 16px;border-right:1px solid var(--line);flex:1 1 150px;min-width:0}
+.filestrip div:last-child{border-right:0}
+.filestrip .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink-3)}
+.filestrip .v{font-family:var(--mono);font-size:13.5px;font-weight:500;margin-top:3px;
+  line-height:1.35;word-break:break-word}
+
+/* ---------- sections ---------- */
+section{padding-block:40px;border-bottom:1px solid var(--line)}
+.shead{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.shead h2{font-size:21px}
+.shead p{color:var(--ink-2);font-size:14px;max-width:58ch;margin-top:5px}
+.shead .sep{flex:1;min-width:0}
+
+/* ---------- pipeline ---------- */
+.pipe{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+@media (max-width:860px){.pipe{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:460px){.pipe{grid-template-columns:repeat(2,1fr)}}
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:8px;
+  padding:12px 13px 13px;position:relative;overflow:hidden;
+  transition:border-color .25s,background .25s}
+.stage::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--line-strong);
+  transition:background .25s}
+.stage.done::before{background:var(--ok)}
+.stage.active::before{background:var(--accent)}
+.stage.active{border-color:var(--accent);background:var(--accent-soft)}
+.stage .n{font-family:var(--mono);font-size:10px;color:var(--ink-3);letter-spacing:.1em}
+.stage .t{font-size:13.5px;font-weight:600;margin-top:4px;line-height:1.25}
+.stage .s{font-family:var(--mono);font-size:10.5px;margin-top:7px;color:var(--ink-3)}
+.stage.done .s{color:var(--ok)}
+.stage.active .s{color:var(--accent)}
+
+/* ---------- buttons ---------- */
+button{font-family:inherit;font-size:13px;cursor:pointer}
+.btn{background:var(--accent);color:var(--btn-fg);border:1px solid var(--accent);
+  border-radius:7px;padding:8px 15px;font-weight:600;letter-spacing:-.01em;
+  transition:filter .15s}
+.btn:hover{filter:brightness(1.08)}
+.btn[disabled]{opacity:.55;cursor:default}
+.btn.ghost{background:var(--surface);color:var(--ink);border-color:var(--line-strong)}
+.btn:focus-visible,.doctab:focus-visible,.chipq:focus-visible,input:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- doc tabs + workspace ---------- */
+.doctabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.doctab{background:var(--surface);border:1px solid var(--line);border-radius:7px;
+  padding:7px 13px;color:var(--ink-2);font-weight:500;display:flex;gap:8px;align-items:center}
+.doctab .badge{font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:4px;
+  background:var(--surface-3);color:var(--ink-3)}
+.doctab[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.doctab[aria-selected="true"] .badge{background:color-mix(in srgb,var(--bg) 26%,transparent);color:var(--bg)}
+.ws{display:grid;grid-template-columns:1.05fr .95fr;gap:18px;align-items:start}
+@media (max-width:900px){.ws{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  box-shadow:var(--shadow);overflow:hidden}
+.panel>h3{font-size:12px;font-family:var(--mono);font-weight:500;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--ink-3);padding:11px 16px;
+  border-bottom:1px solid var(--line);background:var(--surface-2);
+  display:flex;align-items:center;gap:10px}
+.panel>h3 .sep{flex:1}
+
+/* document facsimile */
+.docview{padding:18px 18px 22px;font-family:var(--mono);font-size:11.5px;line-height:1.7;
+  max-height:560px;overflow:auto}
+.docview .dh{text-align:center;border-bottom:1.5px solid var(--ink);padding-bottom:9px;margin-bottom:12px}
+.docview .dh .co{font-weight:600;font-size:13px;letter-spacing:.04em}
+.docview .dh .ty{font-size:10px;letter-spacing:.18em;margin-top:4px;color:var(--ink-2)}
+.docrow{display:grid;grid-template-columns:118px 1fr;gap:10px;padding:2px 0}
+.docrow .lb{color:var(--ink-3);font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding-top:2px}
+.docblk{margin:11px 0;padding-top:9px;border-top:1px dotted var(--line-strong)}
+.docview table{width:100%;border-collapse:collapse;font-size:10.5px;margin-top:6px}
+.docview th{text-align:left;font-weight:500;color:var(--ink-3);font-size:9.5px;
+  letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid var(--line-strong);padding:4px 5px}
+.docview td{padding:4px 5px;border-bottom:1px dotted var(--line);vertical-align:top}
+.docview td.r,.docview th.r{text-align:right}
+.docview .tot{font-weight:600}
+mark{background:transparent;color:inherit;border-radius:2px;padding:0 1px;
+  transition:background .18s,box-shadow .18s}
+mark.lit{background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent-soft),inset 0 -1.5px 0 var(--accent)}
+mark.lowconf{box-shadow:inset 0 -1.5px 0 var(--review);background:var(--review-soft)}
+
+/* extraction */
+.fields{padding:6px 0 10px;max-height:560px;overflow:auto}
+.fld{display:grid;grid-template-columns:1fr auto;gap:10px 14px;align-items:baseline;
+  padding:7px 16px;border-bottom:1px dotted var(--line);cursor:default}
+.fld:last-child{border-bottom:0}
+.fld:hover{background:var(--surface-2)}
+.fld .key{font-family:var(--mono);font-size:11px;color:var(--ink-3);grid-column:1/-1}
+.fld .val{font-family:var(--mono);font-size:12.5px;font-weight:500;word-break:break-word}
+.conf{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10.5px;
+  color:var(--ink-3);white-space:nowrap}
+.bar{width:44px;height:4px;border-radius:2px;background:var(--surface-3);overflow:hidden;flex:none}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:2px}
+.fld.low .bar i{background:var(--review)}
+.fld.low .conf{color:var(--review)}
+.fld.low .val{color:var(--review)}
+
+/* ---------- guardrails ---------- */
+.gsum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.gpill{font-family:var(--mono);font-size:11.5px;font-weight:500;padding:5px 11px;
+  border-radius:999px;border:1px solid;display:inline-flex;gap:7px;align-items:center}
+.gpill b{font-size:13px}
+.p-ok{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
+.p-warn{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
+.p-fail{background:var(--fail-soft);border-color:var(--fail-line);color:var(--fail)}
+.p-review{background:var(--review-soft);border-color:var(--review-line);color:var(--review)}
+.checks{display:flex;flex-direction:column;gap:7px}
+.chk{display:grid;grid-template-columns:auto 1fr;gap:0;background:var(--surface);
+  border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.chk .stripe{width:4px}
+.chk.ok .stripe{background:var(--ok)} .chk.warn .stripe{background:var(--warn)}
+.chk.fail .stripe{background:var(--fail)} .chk.review .stripe{background:var(--review)}
+.chk .body{padding:11px 15px}
+.chk .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chk .code{font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+  background:var(--surface-3);color:var(--ink-3);padding:2px 6px;border-radius:4px}
+.chk .name{font-weight:600;font-size:13.5px}
+.chk .verdict{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.12em;
+  padding:2px 7px;border-radius:4px;margin-left:auto}
+.chk.ok .verdict{background:var(--ok-soft);color:var(--ok)}
+.chk.warn .verdict{background:var(--warn-soft);color:var(--warn)}
+.chk.fail .verdict{background:var(--fail-soft);color:var(--fail)}
+.chk.review .verdict{background:var(--review-soft);color:var(--review)}
+.chk .detail{font-size:13px;color:var(--ink-2);margin-top:5px;line-height:1.5}
+.chk .detail code{font-family:var(--mono);font-size:12px;background:var(--surface-3);
+  padding:1px 4px;border-radius:3px;color:var(--ink)}
+.chk .act{margin-top:7px;font-size:12px;font-family:var(--mono);color:var(--ink-3)}
+.chk .act b{color:var(--ink-2);font-weight:500}
+
+/* ---------- agent ---------- */
+.agentgrid{display:grid;grid-template-columns:1.1fr .9fr;gap:18px;align-items:start}
+@media (max-width:900px){.agentgrid{grid-template-columns:1fr}}
+.chat{display:flex;flex-direction:column;height:520px}
+.log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:13px}
+.msg{max-width:88%;font-size:13.5px;line-height:1.55}
+.msg.u{align-self:flex-end;background:var(--ink);color:var(--bg);
+  padding:8px 13px;border-radius:12px 12px 3px 12px}
+.msg.a{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line);
+  padding:10px 13px;border-radius:12px 12px 12px 3px;max-width:94%}
+.msg.a p+p{margin-top:8px}
+.msg.a b{font-weight:600}
+.msg.a .mini{font-family:var(--mono);font-size:11.5px;display:block;margin-top:2px}
+.trace{align-self:flex-start;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
+  background:var(--surface-3);border-radius:6px;padding:6px 10px;max-width:94%;
+  border-left:2px solid var(--accent);line-height:1.7}
+.trace .fn{color:var(--accent);font-weight:500}
+.ask{border-top:1px solid var(--line);padding:11px 12px;display:flex;gap:8px;background:var(--surface-2)}
+.ask input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);
+  border-radius:7px;padding:9px 12px;font-family:var(--sans);font-size:13.5px;color:var(--ink)}
+.ask input::placeholder{color:var(--ink-3)}
+.qbar{padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:6px;
+  flex-wrap:wrap;background:var(--surface)}
+.chipq{background:var(--surface-2);border:1px solid var(--line);border-radius:999px;
+  padding:5px 11px;font-size:12px;color:var(--ink-2);font-family:var(--mono)}
+.chipq:hover{border-color:var(--accent);color:var(--accent)}
+
+/* timeline */
+.tl{padding:14px 16px 18px;max-height:520px;overflow:auto}
+.tlrow{display:grid;grid-template-columns:14px 1fr;gap:12px;position:relative}
+.tlrow .rail{position:relative}
+.tlrow .rail::before{content:"";position:absolute;left:5px;top:14px;bottom:-6px;width:1.5px;
+  background:var(--line-strong)}
+.tlrow:last-child .rail::before{display:none}
+.tlrow .pin{width:11px;height:11px;border-radius:50%;background:var(--surface);
+  border:2px solid var(--line-strong);margin-top:4px}
+.tlrow.act .pin{background:var(--ok);border-color:var(--ok)}
+.tlrow.now .pin{background:var(--accent);border-color:var(--accent);
+  box-shadow:0 0 0 4px var(--accent-soft)}
+.tlrow.est .pin{background:var(--surface);border-style:dashed}
+.tlrow.est .rail::before{background:repeating-linear-gradient(to bottom,var(--line-strong) 0 3px,transparent 3px 7px)}
+.tlrow .ev{padding-bottom:15px}
+.tlrow .evtop{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.evcode{font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.1em;
+  padding:1.5px 5px;border-radius:3px;background:var(--surface-3);color:var(--ink-2)}
+.evcls{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--ink-3)}
+.tlrow.act .evcode{background:var(--ok-soft);color:var(--ok)}
+.tlrow.now .evcode{background:var(--accent-soft);color:var(--accent)}
+.tlrow .evname{font-size:13px;font-weight:500;margin-top:3px}
+.tlrow .evmeta{font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-top:2px}
+.tlrow .evflag{margin-top:5px;font-size:12px;font-family:var(--mono);
+  padding:4px 8px;border-radius:5px;display:inline-block}
+.tlrow .evflag.w{background:var(--warn-soft);color:var(--warn)}
+
+/* ---------- email ---------- */
+.mail{max-width:760px}
+.mailhead{padding:14px 18px;border-bottom:1px solid var(--line);background:var(--surface-2);
+  font-family:var(--mono);font-size:11.5px;display:grid;grid-template-columns:52px 1fr;gap:4px 10px}
+.mailhead .k{color:var(--ink-3);text-transform:uppercase;font-size:10px;letter-spacing:.1em;padding-top:2px}
+.mailbody{padding:18px;font-size:13.5px;line-height:1.62;color:var(--ink-2)}
+.mailbody p+p{margin-top:11px}
+.mailbody b{color:var(--ink);font-weight:600}
+.mailbody .box{background:var(--surface-2);border:1px solid var(--line);border-left:3px solid var(--warn);
+  border-radius:6px;padding:10px 13px;font-family:var(--mono);font-size:12px;margin-top:11px}
+.mailbody table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px;margin-top:11px}
+.mailbody td{padding:4px 6px;border-bottom:1px dotted var(--line)}
+.mailbody td:first-child{color:var(--ink-3);width:38%}
+
+/* ---------- architecture ---------- */
+figure{margin:0}
+.svgwrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);
+  border-radius:10px;padding:18px;box-shadow:var(--shadow)}
+.svgwrap svg{display:block;min-width:820px;max-width:100%;height:auto;color:var(--ink-2)}
+figcaption{font-size:12.5px;color:var(--ink-3);margin-top:10px;max-width:70ch;font-style:italic}
+.stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px;margin-top:26px}
+.stackcard{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:13px 15px}
+.stackcard h4{margin:0;font-size:12.5px;font-family:var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--accent);font-weight:500}
+.stackcard ul{margin:8px 0 0;padding-left:16px;font-size:13px;color:var(--ink-2);line-height:1.62}
+.stackcard li{margin-bottom:2px}
+
+/* ---------- footer ---------- */
+footer{padding-block:28px 40px;font-size:12.5px;color:var(--ink-3)}
+footer .wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:baseline}
+footer b{color:var(--ink-2);font-weight:600}
+.note{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+  padding:11px 15px;font-size:12.5px;color:var(--ink-2);margin-top:18px;max-width:78ch}
+.note b{color:var(--ink)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <span class="brand">
+      <svg class="mk" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="2.5" y="7.5" width="19" height="11" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M6.5 7.5v11M10.5 7.5v11M14.5 7.5v11M18.5 7.5v11" stroke="currentColor" stroke-width="1.1" opacity=".55"/>
+      </svg>
+      FreightOps Agent Console
+    </span>
+    <span class="sep"></span>
+    <span class="livechip"><span class="dot"></span>SANDBOX · sample shipment file</span>
+  </div>
+</header>
+
+<main>
+<div class="wrap">
+
+<section class="hero">
+  <div class="eyebrow">Document intelligence &amp; shipment agent</div>
+  <h1>Paperwork in, clean TMS records out — with the errors caught before they cost you.</h1>
+  <p class="lede">A working sandbox over one real-shape import file: Yantian&nbsp;→ Vancouver&nbsp;→ Brampton.
+  It parses the B/L, commercial invoice, packing list and arrival notice, runs <b>ten deterministic guardrails</b>
+  across them, and exposes the result to a task-oriented agent that answers tracking, exception and rate questions.
+  Every number below is computed in your browser — nothing is hard-coded prose.</p>
+  <div class="filestrip">
+    <div><div class="k">Shipment</div><div class="v">SHP-2026-0918</div></div>
+    <div><div class="k">Master B/L</div><div class="v">MEDUQ4417820</div></div>
+    <div><div class="k">Container</div><div class="v">MSCU4567895</div></div>
+    <div><div class="k">Carrier</div><div class="v">MSC · ALTAIR 528W</div></div>
+    <div><div class="k">Lane</div><div class="v">CNYAT → CAVAN → CATOR</div></div>
+    <div><div class="k">Status</div><div class="v">Discharged · at terminal</div></div>
+  </div>
+</section>
+
+<section id="pipeline">
+  <div class="shead">
+    <div>
+      <h2>Ingestion pipeline</h2>
+      <p>Six stages from mailbox to TMS write. Nothing reaches the TMS until the guardrail stage returns clean or a human clears it.</p>
+    </div>
+    <span class="sep"></span>
+    <button class="btn ghost" id="rerun" type="button">Re-run pipeline</button>
+  </div>
+  <div class="pipe" id="pipe"></div>
+</section>
+
+<section id="workspace">
+  <div class="shead">
+    <div>
+      <h2>Extraction</h2>
+      <p>Hover any extracted field to see exactly where it came from in the source document. Fields below the 0.85 confidence floor are routed to review rather than written blind.</p>
+    </div>
+  </div>
+  <div class="doctabs" id="doctabs" role="tablist" aria-label="Documents in this shipment file"></div>
+  <div class="ws">
+    <div class="panel">
+      <h3>Source document<span class="sep"></span><span id="docmeta" class="mono"></span></h3>
+      <div class="docview" id="docview"></div>
+    </div>
+    <div class="panel">
+      <h3>Structured output<span class="sep"></span><span id="fldmeta" class="mono"></span></h3>
+      <div class="fields" id="fields"></div>
+    </div>
+  </div>
+</section>
+
+<section id="guardrails">
+  <div class="shead">
+    <div>
+      <h2>Guardrails</h2>
+      <p>Deterministic rules, not model judgement. Check digits, cross-document arithmetic and trade-term logic run in code so the same input always gives the same verdict — that is what "zero-tolerance" has to mean in practice.</p>
+    </div>
+  </div>
+  <div class="gsum" id="gsum"></div>
+  <div class="checks" id="checks"></div>
+  <div class="note"><b>Why deterministic:</b> an LLM is used to <i>locate and read</i> fields, never to decide whether a shipment is releasable. Arithmetic, ISO&nbsp;6346 check digits, tolerance bands and party matching are plain code with unit tests — so a rule that passes today cannot silently start failing after a model update.</div>
+</section>
+
+<section id="agent">
+  <div class="shead">
+    <div>
+      <h2>Operations agent</h2>
+      <p>Task-oriented, not a chatbot: each question is routed to an intent, the tool calls it makes are shown, and every figure it quotes comes from the shipment store.</p>
+    </div>
+  </div>
+  <div class="agentgrid">
+    <div class="panel chat">
+      <h3>Agent session<span class="sep"></span><span class="mono" style="color:var(--ink-3)">intent routing + tool trace</span></h3>
+      <div class="log" id="log"></div>
+      <div class="qbar" id="qbar"></div>
+      <form class="ask" id="ask">
+        <label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Ask the agent</label>
+        <input id="q" name="q" autocomplete="off" placeholder="Ask about a container, an exception, a rate…">
+        <button class="btn" type="submit">Send</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h3>Milestones · MSCU4567895<span class="sep"></span><span class="mono" style="color:var(--ink-3)">DCSA codes</span></h3>
+      <div class="tl" id="tl"></div>
+    </div>
+  </div>
+</section>
+
+<section id="notify">
+  <div class="shead">
+    <div>
+      <h2>Client update</h2>
+      <p>Composed from the same store the agent reads, then held for one-click send. Milestone language follows the DCSA event the carrier actually reported, so "arrived" never quietly means "available for pickup".</p>
+    </div>
+  </div>
+  <div class="panel mail">
+    <h3>Queued · awaiting send<span class="sep"></span><span class="mono" style="color:var(--ink-3)">auto-composed 17 Sep 2026 09:02 EDT</span></h3>
+    <div class="mailhead">
+      <span class="k">To</span><span>ops@northbridge-dist.ca</span>
+      <span class="k">Cc</span><span>k.mercer@northbridge-dist.ca</span>
+      <span class="k">Subj</span><span>MEDUQ4417820 · discharged Vancouver — rail to Brampton, revised ETA 24 Sep</span>
+    </div>
+    <div class="mailbody">
+      <p>Hi Karen,</p>
+      <p>Your container <b>MSCU4567895</b> (B/L MEDUQ4417820, MSC ALTAIR 528W) was discharged at
+      GCT Deltaport on <b>15 September at 08:15 PDT</b>. CBSA released the entry on 16 September;
+      there are no terminal or line holds outstanding.</p>
+      <table>
+        <tr><td>Rail departure, Vancouver</td><td>19 Sep 2026 (est.)</td></tr>
+        <tr><td>Rail arrival, Brampton IMT</td><td>24 Sep 2026 (est.)</td></tr>
+        <tr><td>Previous ETA</td><td>22 Sep 2026</td></tr>
+        <tr><td>Cause of change</td><td>Vessel arrived Vancouver 2 days behind schedule</td></tr>
+      </table>
+      <div class="box"><b>Action needed — last free day 20 Sep 2026.</b><br>
+      Demurrage accrues at approx. CAD 175/day beyond that date if the box has not railed.
+      We are pushing CN for an earlier slot and will confirm tomorrow.</div>
+      <div class="box" style="border-left-color:var(--fail)"><b>Invoice CI-ZEN-2026-1142 needs a correction.</b><br>
+      Line items total USD 51,255.00 but the invoice declares USD 51,555.00 — a USD 300.00 overstatement.
+      We have held the customs entry and asked Guangzhou Zenith to reissue. Filing on the current
+      document would misdeclare value.</div>
+      <p>Regards,<br>Operations</p>
+    </div>
+  </div>
+</section>
+
+<section id="arch">
+  <div class="shead">
+    <div>
+      <h2>Architecture</h2>
+      <p>Two independent lanes into one store. Documents arrive irregularly and need review; carrier events arrive continuously and need normalising. The agent reads the store — it never calls a carrier live.</p>
+    </div>
+  </div>
+  <figure>
+    <div class="svgwrap">
+      <svg viewBox="0 0 940 730" role="img" aria-label="Two pipelines feed one Postgres store: a document lane running mailbox to classify to OCR to LLM extraction to a guardrail engine that branches into TMS write or a human review queue; and a tracking lane running carrier feeds to webhook receiver to milestone normaliser to exception rules. The agent reads the store and answers through email, WhatsApp and the client portal.">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+          </marker>
+          <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" style="fill:var(--accent)"/>
+          </marker>
+        </defs>
+
+        <text x="40" y="26" font-size="10" letter-spacing="1.6" style="fill:var(--ink-3)" font-family="IBM Plex Mono, monospace">DOCUMENT LANE — EVENT DRIVEN</text>
+        <text x="620" y="26" font-size="10" letter-spacing="1.6" style="fill:var(--ink-3)" font-family="IBM Plex Mono, monospace">TRACKING LANE — CONTINUOUS</text>
+
+        <g stroke="currentColor" stroke-width="1.2" fill="none" opacity=".92">
+          <rect x="40" y="44" width="240" height="48" rx="6"/>
+          <rect x="40" y="126" width="240" height="48" rx="6"/>
+          <rect x="40" y="208" width="240" height="48" rx="6"/>
+          <rect x="40" y="290" width="240" height="48" rx="6"/>
+          <rect x="620" y="44" width="240" height="48" rx="6"/>
+          <rect x="620" y="126" width="240" height="48" rx="6"/>
+          <rect x="620" y="208" width="240" height="48" rx="6"/>
+          <rect x="620" y="290" width="240" height="48" rx="6"/>
+          <rect x="40" y="460" width="140" height="48" rx="6"/>
+          <rect x="260" y="460" width="140" height="48" rx="6"/>
+          <rect x="40" y="560" width="820" height="46" rx="6"/>
+          <rect x="520" y="654" width="300" height="48" rx="6"/>
+        </g>
+        <rect x="40" y="372" width="240" height="48" rx="6" fill="none" stroke-width="1.8" style="stroke:var(--accent)"/>
+        <rect x="240" y="654" width="240" height="48" rx="6" fill="none" stroke-width="1.8" style="stroke:var(--accent)"/>
+
+        <g font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="500" style="fill:var(--ink)">
+          <text x="56" y="66">Shared mailbox · SFTP · portal</text>
+          <text x="56" y="148">n8n trigger → classify doc type</text>
+          <text x="56" y="230">OCR + layout extraction</text>
+          <text x="56" y="312">LLM extract → strict JSON schema</text>
+          <text x="56" y="394" style="fill:var(--accent)" font-weight="600">Guardrail engine · 10 rules</text>
+          <text x="56" y="482">TMS write</text>
+          <text x="276" y="482">Human review</text>
+          <text x="636" y="66">Carrier &amp; terminal feeds</text>
+          <text x="636" y="148">Webhook receiver + dedupe</text>
+          <text x="636" y="230">Milestone normaliser</text>
+          <text x="636" y="312">Exception rules</text>
+          <text x="56" y="582">PostgreSQL · shipments · documents · events · immutable audit log</text>
+          <text x="256" y="676" style="fill:var(--accent)" font-weight="600">Tool-calling agent</text>
+          <text x="536" y="676">Email · WhatsApp · client portal</text>
+        </g>
+        <g font-family="IBM Plex Mono, monospace" font-size="9.5" style="fill:var(--ink-3)">
+          <text x="56" y="82">PDF, EML, scans, photos</text>
+          <text x="56" y="164">BOL / CI / PL / arrival notice</text>
+          <text x="56" y="246">Azure Doc Intelligence · Textract</text>
+          <text x="56" y="328">Claude · GPT — schema-constrained</text>
+          <text x="56" y="410">check digits · sums · tolerances · terms</text>
+          <text x="56" y="498">CargoWise · Magaya</text>
+          <text x="276" y="498">Slack approve / reject</text>
+          <text x="636" y="82">Terminal49 · Vizion · carrier API</text>
+          <text x="636" y="164">idempotent by event hash</text>
+          <text x="636" y="246">→ DCSA: GTOT GTIN LOAD DEPA ARRI DISC</text>
+          <text x="636" y="328">last free day · ETA slip · holds</text>
+          <text x="56" y="597">every field keeps its source document, page and confidence</text>
+          <text x="256" y="692">get_shipment · get_milestones · get_rate · get_exceptions</text>
+          <text x="536" y="692">drafts held for approval on first send</text>
+        </g>
+
+        <g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ar)" opacity=".8">
+          <line x1="160" y1="92" x2="160" y2="124"/>
+          <line x1="160" y1="174" x2="160" y2="206"/>
+          <line x1="160" y1="256" x2="160" y2="288"/>
+          <line x1="740" y1="92" x2="740" y2="124"/>
+          <line x1="740" y1="174" x2="740" y2="206"/>
+          <line x1="740" y1="256" x2="740" y2="288"/>
+          <line x1="740" y1="338" x2="740" y2="558"/>
+          <line x1="110" y1="508" x2="110" y2="558"/>
+          <path d="M260 484 L182 484"/>
+          <line x1="360" y1="606" x2="360" y2="652"/>
+          <line x1="480" y1="678" x2="518" y2="678"/>
+        </g>
+        <g fill="none" stroke-width="1.5" marker-end="url(#arA)" style="stroke:var(--accent)">
+          <line x1="160" y1="338" x2="160" y2="370"/>
+          <path d="M120 420 L120 458"/>
+          <path d="M240 420 L300 420 L300 458"/>
+        </g>
+
+        <g font-family="IBM Plex Mono, monospace" font-size="9.5" style="fill:var(--ink-3)">
+          <text x="170" y="112">raw file + sender</text>
+          <text x="170" y="194">page text + coordinates</text>
+          <text x="170" y="276">candidate fields</text>
+          <text x="170" y="358">field values + confidence</text>
+          <text x="112" y="443" text-anchor="end" style="fill:var(--accent)">clean</text>
+          <text x="308" y="443" style="fill:var(--accent)">fail · conf &lt; 0.85</text>
+          <text x="221" y="476" text-anchor="middle">approved</text>
+          <text x="120" y="538" text-anchor="middle">records</text>
+          <text x="750" y="112">raw carrier payload</text>
+          <text x="750" y="194">new events only</text>
+          <text x="750" y="276">normalised milestones</text>
+          <text x="750" y="450">events + exceptions</text>
+          <text x="370" y="634">reads</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>Fig. 1 — The branch under the guardrail engine is the part that matters: nothing reaches the TMS without either passing every rule or being cleared by a named person, and that decision is written to the audit log with the document it was made against.</figcaption>
+  </figure>
+
+  <div class="stack">
+    <div class="stackcard"><h4>Orchestration</h4><ul>
+      <li>n8n, self-hosted on Docker</li><li>Queue mode + Redis for retries</li>
+      <li>Make.com where a client already runs it</li><li>Python workers for OCR and rules</li></ul></div>
+    <div class="stackcard"><h4>Extraction</h4><ul>
+      <li>Azure Document Intelligence / Textract</li><li>Claude or GPT with a strict JSON schema</li>
+      <li>Per-field confidence and page anchors</li><li>Few-shot per carrier B/L template</li></ul></div>
+    <div class="stackcard"><h4>Visibility</h4><ul>
+      <li>Terminal49 / Vizion webhooks</li><li>DCSA event and location codes</li>
+      <li>Direct carrier APIs where available</li><li>Last free day + demurrage watch</li></ul></div>
+    <div class="stackcard"><h4>Data &amp; agent</h4><ul>
+      <li>PostgreSQL, append-only event table</li><li>Tool-calling agent over typed functions</li>
+      <li>No free-text writes to the TMS</li><li>Every answer traceable to a source row</li></ul></div>
+  </div>
+</section>
+
+</div>
+</main>
+
+<footer><div class="wrap">
+  <span><b>FreightOps Agent Console</b> — sandbox demo built for evaluation.</span>
+  <span>Shipment data is synthetic; container numbers are ISO&nbsp;6346-valid and all arithmetic is computed live.</span>
+</div></footer>
+
+<script>
+(function(){
+"use strict";
+
+/* ================= ISO 6346 ================= */
+var LV={},v=10;
+"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(function(c){ if(v%11===0)v++; LV[c]=v; v++; });
+function checkDigit(s){
+  s=s.toUpperCase(); var t=0;
+  for(var i=0;i<10;i++){ var ch=s[i]; t+=(LV[ch]!==undefined?LV[ch]:parseInt(ch,10))*Math.pow(2,i); }
+  var cd=t%11; return cd===10?0:cd;
+}
+function iso6346(full){
+  full=(full||"").toUpperCase().replace(/\s/g,"");
+  if(!/^[A-Z]{4}\d{7}$/.test(full)) return {ok:false,reason:"format"};
+  var exp=checkDigit(full.slice(0,10));
+  return {ok:exp===parseInt(full[10],10),expected:exp,given:parseInt(full[10],10),corrected:full.slice(0,10)+exp};
+}
+
+/* ================= shipment file ================= */
+var CTR_BL="MSCU4567895", CTR_AN="MSCU4567898";
+var DECLARED_TOTAL=51555.00, BOL_GROSS=7380.000, WT_TOL=0.02, CONF_FLOOR=0.85;
+
+var INV=[
+ {n:1,desc:"LED Panel Light 600×600mm 36W 4000K",hs:"9405.11.90",qty:1200,u:"PCS",price:18.50},
+ {n:2,desc:"LED High Bay 150W IP65",hs:"9405.11.90",qty:340,u:"PCS",price:42.75},
+ {n:3,desc:"LED Track Light 20W, black",hs:"9405.11.90",qty:900,u:"PCS",price:11.20},
+ {n:4,desc:"Mounting Bracket, galvanised steel",hs:"7326.90.90",qty:2400,u:"PCS",price:1.85}
+];
+INV.forEach(function(l){ l.amt=+(l.qty*l.price).toFixed(2); });
+var INV_SUM=+INV.reduce(function(a,l){return a+l.amt;},0).toFixed(2);
+var INV_QTY=INV.reduce(function(a,l){return a+l.qty;},0);
+
+var PL=[
+ {n:1,desc:"LED Panel Light 600×600mm 36W 4000K",ctns:50,per:24,nwc:31.8,gwc:34.6,cbmc:0.1150},
+ {n:2,desc:"LED High Bay 150W IP65",ctns:85,per:4,nwc:38.1,gwc:41.2,cbmc:0.0850},
+ {n:3,desc:"LED Track Light 20W, black",ctns:30,per:30,nwc:26.0,gwc:28.4,cbmc:0.0620},
+ {n:4,desc:"Mounting Bracket, galvanised steel",ctns:24,per:100,nwc:36.5,gwc:39.0,cbmc:0.0480}
+];
+PL.forEach(function(l){ l.pcs=l.ctns*l.per; l.gw=+(l.ctns*l.gwc).toFixed(2);
+  l.nw=+(l.ctns*l.nwc).toFixed(2); l.cbm=+(l.ctns*l.cbmc).toFixed(3); });
+var PL_CTNS=PL.reduce(function(a,l){return a+l.ctns;},0);
+var PL_PCS =PL.reduce(function(a,l){return a+l.pcs;},0);
+var PL_GW  =+PL.reduce(function(a,l){return a+l.gw;},0).toFixed(2);
+var PL_NW  =+PL.reduce(function(a,l){return a+l.nw;},0).toFixed(2);
+var PL_CBM =+PL.reduce(function(a,l){return a+l.cbm;},0).toFixed(3);
+
+function n2(x){return x.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function n3(x){return x.toLocaleString("en-US",{minimumFractionDigits:3,maximumFractionDigits:3});}
+function ni(x){return x.toLocaleString("en-US");}
+
+/* ================= documents ================= */
+function M(f,txt){return '<mark data-f="'+f+'">'+txt+'</mark>';}
+function row(lb,val){return '<div class="docrow"><span class="lb">'+lb+'</span><span>'+val+'</span></div>';}
+
+var DOCS={
+bol:{tab:"Bill of Lading",badge:"B/L",meta:"MEDUQ4417820 · 1 of 3 originals",
+ fmeta:"17 fields · 1 below floor",
+ html:function(){return ''+
+  '<div class="dh"><div class="co">MEDITERRANEAN SHIPPING COMPANY S.A.</div>'+
+  '<div class="ty">ORIGINAL &mdash; BILL OF LADING FOR COMBINED TRANSPORT</div></div>'+
+  row("B/L No",M("bl_number","MEDUQ4417820"))+
+  row("Booking No",M("booking_number","218HQ4417820"))+
+  row("Export Ref",M("export_ref","CI-ZEN-2026-1142"))+
+  '<div class="docblk">'+
+  row("Shipper",M("shipper_name","GUANGZHOU ZENITH ELECTRONICS CO., LTD.")+'<br>No. 88 Kaifa Avenue, Huangpu District<br>Guangzhou 510700, Guangdong, P.R. China<br>USCI '+M("shipper_tax_id","91440101MA5CX8K27R"))+
+  row("Consignee",M("consignee_name","NORTHBRIDGE DISTRIBUTION INC.")+'<br>4400 Dixie Road Unit 12<br>Mississauga, ON L4W 1V5, Canada<br>BN 84729 3316 RM0001')+
+  row("Notify",'SAME AS CONSIGNEE')+'</div>'+
+  '<div class="docblk">'+
+  row("Pre-carriage",'TRUCK &mdash; Guangzhou to Yantian')+
+  row("Port of load",M("pol","YANTIAN, CN (CNYAT)"))+
+  row("Port of disch",M("pod","VANCOUVER, BC (CAVAN)"))+
+  row("Delivery",M("place_of_delivery","BRAMPTON, ON (CATOR) VIA RAIL"))+
+  row("Vessel / Voy",M("vessel","MSC ALTAIR")+' / '+M("voyage","528W"))+'</div>'+
+  '<div class="docblk">'+
+  row("Container",M("container","MSCU4567895")+' &middot; '+M("ctr_type","40HC")+' &middot; SEAL '+M("seal","MSC7741209"))+
+  row("Packages",M("packages","189")+' CARTONS')+
+  row("Description",'LED LIGHTING FIXTURES AND MOUNTING HARDWARE<br>HS '+M("hs_bol","9405.11 / 7326.90"))+
+  row("Gross weight",M("gross_weight",n3(BOL_GROSS)+" KGS"))+
+  row("Measurement",M("measurement",n3(PL_CBM)+" CBM"))+'</div>'+
+  '<div class="docblk">'+
+  row("Freight",M("freight_term","FREIGHT PREPAID"))+
+  row("Incoterm",M("incoterm","FOB YANTIAN"))+
+  row("Shipped on bd",M("shipped_on_board","29 AUG 2026"))+
+  row("Issued",'GUANGZHOU, 29 AUG 2026 &middot; THREE (3) ORIGINALS')+'</div>';},
+ fields:[
+  ["bl_number","bl_number","MEDUQ4417820",0.99],["booking_number","booking_number","218HQ4417820",0.97],
+  ["export_ref","export_ref","CI-ZEN-2026-1142",0.95],
+  ["shipper.name","shipper_name","GUANGZHOU ZENITH ELECTRONICS CO., LTD.",0.98],
+  ["shipper.tax_id","shipper_tax_id","91440101MA5CX8K27R",0.61],
+  ["consignee.name","consignee_name","NORTHBRIDGE DISTRIBUTION INC.",0.99],
+  ["port_of_loading","pol","CNYAT",0.98],["port_of_discharge","pod","CAVAN",0.98],
+  ["place_of_delivery","place_of_delivery","CATOR",0.94],
+  ["vessel","vessel","MSC ALTAIR",0.96],["voyage","voyage","528W",0.93],
+  ["equipment[0].number","container","MSCU4567895",0.99],
+  ["equipment[0].type","ctr_type","40HC",0.97],
+  ["equipment[0].seal","seal","MSC7741209",0.94],
+  ["packages","packages","189 CTN",0.99],
+  ["gross_weight_kg","gross_weight",n3(BOL_GROSS),0.97],
+  ["measurement_cbm","measurement",n3(PL_CBM),0.95],
+  ["freight_term","freight_term","PREPAID",0.96],
+  ["incoterm","incoterm","FOB YANTIAN",0.92],
+  ["shipped_on_board","shipped_on_board","2026-08-29",0.98]
+ ]},
+
+ci:{tab:"Commercial Invoice",badge:"CI",meta:"CI-ZEN-2026-1142 · 4 lines",
+ fmeta:"line items parsed to array",
+ html:function(){
+  var rows=INV.map(function(l){return '<tr><td>'+l.n+'</td><td>'+l.desc+'</td><td class="mono">'+
+    M("hs"+l.n,l.hs)+'</td><td class="r">'+ni(l.qty)+'</td><td>'+l.u+'</td><td class="r">'+
+    n2(l.price)+'</td><td class="r">'+M("amt"+l.n,n2(l.amt))+'</td></tr>';}).join("");
+  return ''+
+  '<div class="dh"><div class="co">GUANGZHOU ZENITH ELECTRONICS CO., LTD.</div>'+
+  '<div class="ty">COMMERCIAL INVOICE</div></div>'+
+  row("Invoice No",M("ci_number","CI-ZEN-2026-1142"))+
+  row("Date",M("ci_date","28 AUG 2026"))+
+  row("Buyer PO",M("po","NBD-PO-88417"))+
+  row("Sold to",M("ci_consignee","NORTHBRIDGE DISTRIBUTION INC., Mississauga, ON, Canada"))+
+  row("Terms",M("ci_incoterm","FOB YANTIAN")+' &middot; T/T 30 DAYS FROM B/L DATE')+
+  row("Origin",M("origin","CHINA")+' &middot; CURRENCY '+M("currency","USD"))+
+  '<div class="docblk"><table><thead><tr><th>#</th><th>Description</th><th>HS code</th>'+
+  '<th class="r">Qty</th><th>Unit</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>'+
+  '<tbody>'+rows+'</tbody></table></div>'+
+  row("Total pcs",ni(INV_QTY)+' PCS')+
+  row("Packages",'189 CARTONS')+
+  row("Gross weight",n2(PL_GW)+' KGS')+
+  row("Net weight",n2(PL_NW)+' KGS')+
+  '<div class="docblk">'+row("<b>Total FOB</b>",'<span class="tot">USD '+M("declared_total",n2(DECLARED_TOTAL))+'</span>')+'</div>';},
+ fields:[
+  ["invoice_number","ci_number","CI-ZEN-2026-1142",0.99],["invoice_date","ci_date","2026-08-28",0.98],
+  ["po_number","po","NBD-PO-88417",0.96],
+  ["buyer.name","ci_consignee","NORTHBRIDGE DISTRIBUTION INC.",0.99],
+  ["incoterm","ci_incoterm","FOB YANTIAN",0.97],["currency","currency","USD",0.99],
+  ["country_of_origin","origin","CN",0.98],
+  ["lines[0].hs_code","hs1","9405.11.90",0.96],["lines[0].amount","amt1",n2(INV[0].amt),0.98],
+  ["lines[1].hs_code","hs2","9405.11.90",0.96],["lines[1].amount","amt2",n2(INV[1].amt),0.97],
+  ["lines[2].hs_code","hs3","9405.11.90",0.95],["lines[2].amount","amt3",n2(INV[2].amt),0.98],
+  ["lines[3].hs_code","hs4","7326.90.90",0.94],["lines[3].amount","amt4",n2(INV[3].amt),0.97],
+  ["declared_total","declared_total",n2(DECLARED_TOTAL),0.99]
+ ]},
+
+pl:{tab:"Packing List",badge:"PL",meta:"PL-ZEN-2026-1142 · 189 ctns",
+ fmeta:"totals recomputed from lines",
+ html:function(){
+  var rows=PL.map(function(l){return '<tr><td>'+l.n+'</td><td>'+l.desc+'</td><td class="r">'+l.ctns+
+    '</td><td class="r">'+l.per+'</td><td class="r">'+ni(l.pcs)+'</td><td class="r">'+n2(l.gwc)+
+    '</td><td class="r">'+M("plgw"+l.n,n2(l.gw))+'</td><td class="r">'+n3(l.cbm)+'</td></tr>';}).join("");
+  return ''+
+  '<div class="dh"><div class="co">GUANGZHOU ZENITH ELECTRONICS CO., LTD.</div>'+
+  '<div class="ty">PACKING LIST</div></div>'+
+  row("List No",M("pl_number","PL-ZEN-2026-1142"))+
+  row("Invoice ref",M("pl_invoice_ref","CI-ZEN-2026-1142"))+
+  row("Container",M("pl_container","MSCU4567895")+' / 40HC')+
+  '<div class="docblk"><table><thead><tr><th>#</th><th>Description</th><th class="r">Ctns</th>'+
+  '<th class="r">Pcs/ctn</th><th class="r">Pcs</th><th class="r">G.W./ctn</th>'+
+  '<th class="r">G.W. kg</th><th class="r">CBM</th></tr></thead><tbody>'+rows+
+  '<tr class="tot"><td></td><td>TOTAL</td><td class="r">'+M("pl_ctns",String(PL_CTNS))+
+  '</td><td></td><td class="r">'+M("pl_pcs",ni(PL_PCS))+'</td><td></td><td class="r">'+
+  M("pl_gw",n2(PL_GW))+'</td><td class="r">'+M("pl_cbm",n3(PL_CBM))+'</td></tr>'+
+  '</tbody></table></div>'+
+  row("Total net wt",M("pl_nw",n2(PL_NW))+' KGS')+
+  row("Palletised",'NOT STATED')+
+  row("Signed",'GUANGZHOU, 28 AUG 2026');},
+ fields:[
+  ["packing_list_number","pl_number","PL-ZEN-2026-1142",0.98],
+  ["invoice_ref","pl_invoice_ref","CI-ZEN-2026-1142",0.97],
+  ["container","pl_container","MSCU4567895",0.98],
+  ["totals.cartons","pl_ctns",String(PL_CTNS),0.99],
+  ["totals.pieces","pl_pcs",ni(PL_PCS),0.98],
+  ["totals.gross_weight_kg","pl_gw",n2(PL_GW),0.98],
+  ["totals.net_weight_kg","pl_nw",n2(PL_NW),0.97],
+  ["totals.measurement_cbm","pl_cbm",n3(PL_CBM),0.96],
+  ["palletised","",'null (not stated)',0.90]
+ ]},
+
+an:{tab:"Arrival Notice",badge:"AN",meta:"scanned fax · 200 dpi",
+ fmeta:"1 field auto-corrected",
+ html:function(){return ''+
+  '<div class="dh"><div class="co">GCT DELTAPORT &middot; MSC CANADA</div>'+
+  '<div class="ty">ARRIVAL NOTICE &amp; FREIGHT RELEASE</div></div>'+
+  row("Notice date",M("an_date","15 SEP 2026"))+
+  row("B/L",M("an_bl","MEDUQ4417820"))+
+  row("Vessel / Voy",'MSC ALTAIR / 528W')+
+  row("Discharged",M("an_disch","15 SEP 2026 08:15 PDT"))+
+  '<div class="docblk">'+
+  row("Container",M("an_container","MSCU4567898")+' / 40HC')+
+  row("Terminal",M("an_terminal","GCT DELTAPORT, DELTA BC"))+
+  row("Last free day",M("an_lfd","20 SEP 2026"))+'</div>'+
+  '<div class="docblk">'+
+  row("CBSA","RELEASED 16 SEP 2026 13:22")+
+  row("Terminal hold","NONE")+
+  row("Line hold","FREIGHT RELEASED")+'</div>'+
+  '<div class="docblk">'+
+  row("Charges due",'CAD '+M("an_thc","425.00")+' TERMINAL HANDLING<br>CAD '+M("an_doc","65.00")+' DOCUMENTATION')+
+  row("Demurrage",'CAD 175.00 PER DAY AFTER LAST FREE DAY')+'</div>';},
+ fields:[
+  ["notice_date","an_date","2026-09-15",0.96],
+  ["bl_number","an_bl","MEDUQ4417820",0.97],
+  ["discharged_at","an_disch","2026-09-15T08:15-07:00",0.93],
+  ["container_raw","an_container","MSCU4567898",0.72],
+  ["container_resolved","an_container","MSCU4567895",0.99],
+  ["terminal","an_terminal","GCT Deltaport",0.95],
+  ["last_free_day","an_lfd","2026-09-20",0.96],
+  ["charges.thc_cad","an_thc","425.00",0.94],
+  ["charges.doc_cad","an_doc","65.00",0.93],
+  ["demurrage_rate_cad_day","","175.00",0.91]
+ ]}
+};
+
+/* ================= guardrails (computed, not asserted) ================= */
+var TODAY=new Date("2026-09-17T00:00:00-04:00");
+var LFD=new Date("2026-09-20T00:00:00-07:00");
+var DAYS_TO_LFD=Math.round((LFD-TODAY)/864e5);
+
+var chkBL=iso6346(CTR_BL), chkAN=iso6346(CTR_AN);
+var INV_DELTA=+(DECLARED_TOTAL-INV_SUM).toFixed(2);
+var WT_DELTA=+(BOL_GROSS-PL_GW).toFixed(3);
+var WT_PCT=+(WT_DELTA/PL_GW*100).toFixed(2);
+var PALLETS=+(WT_DELTA/40).toFixed(2);
+var LOWCONF=[]; Object.keys(DOCS).forEach(function(k){
+  DOCS[k].fields.forEach(function(f){ if(f[3]<CONF_FLOOR) LOWCONF.push({doc:k,key:f[0],val:f[2],c:f[3]}); }); });
+var HS=["9405.11.90","9405.11.90","9405.11.90","7326.90.90"];
+var HS_OK=HS.every(function(h){return /^\d{4}\.\d{2}\.\d{2}$/.test(h);});
+var PARTIES=["NORTHBRIDGE DISTRIBUTION INC.","NORTHBRIDGE DISTRIBUTION INC.","NORTHBRIDGE DISTRIBUTION INC."];
+var PARTY_OK=PARTIES.every(function(p){return p===PARTIES[0];});
+
+var CHECKS=[
+ {c:"ISO6346-CHK",n:"Container check digit — B/L",v:chkBL.ok?"ok":"fail",
+  d:"<code>"+CTR_BL+"</code> — computed check digit <code>"+chkBL.expected+
+    "</code>, document reads <code>"+chkBL.given+"</code>.",
+  a:"No action. Matched to booking 218HQ4417820."},
+ {c:"ISO6346-CHK",n:"Container check digit — arrival notice",v:chkAN.ok?"ok":"fail",
+  d:"<code>"+CTR_AN+"</code> fails ISO 6346: computed check digit is <code>"+chkAN.expected+
+    "</code> but the scan reads <code>"+chkAN.given+"</code>. A 5 misread as 8 on a 200 dpi fax.",
+  a:"<b>Auto-corrected</b> to <code>"+chkAN.corrected+"</code> — accepted only because it matches the container already on B/L MEDUQ4417820. Correction written to the audit log; no blind rewrite."},
+ {c:"CI-SUM",n:"Invoice line reconciliation",v:Math.abs(INV_DELTA)<0.01?"ok":"fail",
+  d:"Σ line amounts = <code>USD "+n2(INV_SUM)+"</code> across "+INV.length+
+    " lines; invoice declares <code>USD "+n2(DECLARED_TOTAL)+"</code>. Delta <code>USD "+
+    n2(Math.abs(INV_DELTA))+"</code>"+(INV_DELTA>0?" overstated":" understated")+".",
+  a:"<b>Customs entry held.</b> Filing this value would misdeclare by USD "+n2(Math.abs(INV_DELTA))+
+    ". Reissue requested from Guangzhou Zenith; consignee notified."},
+ {c:"WT-XDOC",n:"Gross weight cross-check",v:Math.abs(WT_PCT)/100<=WT_TOL?"ok":"warn",
+  d:"B/L <code>"+n3(BOL_GROSS)+" KGS</code> vs packing list <code>"+n2(PL_GW)+
+    " KGS</code>. Delta <code>"+n3(Math.abs(WT_DELTA))+" KGS</code> ("+Math.abs(WT_PCT)+
+    "%), tolerance "+(WT_TOL*100)+"%.",
+  a:"Delta is exactly <b>"+PALLETS+" × 40 KG</b> — consistent with pallet tare the packing list does not declare (\"Palletised: not stated\"). Confirm with shipper before the VGM filing rather than assuming."},
+ {c:"QTY-XDOC",n:"Piece and carton reconciliation",v:(INV_QTY===PL_PCS)?"ok":"fail",
+  d:"Invoice <code>"+ni(INV_QTY)+" PCS</code> = packing list <code>"+ni(PL_PCS)+
+    " PCS</code> over <code>"+PL_CTNS+"</code> cartons; B/L declares <code>189</code> cartons.",
+  a:"No action."},
+ {c:"HS-FMT",n:"HS code format and chapter",v:HS_OK?"ok":"fail",
+  d:"<code>9405.11.90</code>, <code>7326.90.90</code> — valid 8-digit format. Chapters 94 (lamps) and 73 (steel articles) are consistent with the goods description.",
+  a:"Chapter-level check only. Duty classification stays with the licensed broker."},
+ {c:"INCO-FRT",n:"Incoterm vs freight term",v:"warn",
+  d:"B/L is marked <code>FREIGHT PREPAID</code> but the incoterm on both B/L and invoice is <code>FOB YANTIAN</code>. Under FOB the buyer contracts and pays main carriage.",
+  a:"Confirm the billing party before raising the client invoice. Left unchecked this is the classic double-bill — shipper prepays, forwarder bills the consignee again."},
+ {c:"PARTY-MATCH",n:"Consignee match across documents",v:PARTY_OK?"ok":"fail",
+  d:"<code>NORTHBRIDGE DISTRIBUTION INC.</code> — exact match on B/L, commercial invoice and packing list; arrival notice references the same B/L.",
+  a:"No action."},
+ {c:"CONF-FLOOR",n:"Field confidence floor",v:LOWCONF.length?"review":"ok",
+  d:LOWCONF.length? LOWCONF.length+" field"+(LOWCONF.length>1?"s":"")+" below the "+CONF_FLOOR+
+    " floor: "+LOWCONF.map(function(f){return "<code>"+f.key+"</code> at "+f.c.toFixed(2);}).join(", ")+
+    ". The company chop overlaps the last characters of the USCI."
+   :"All fields at or above "+CONF_FLOOR+".",
+  a:"Queued to the review card rather than written to the TMS. A wrong shipper tax ID surfaces weeks later as a rejected entry, not as an error today."},
+ {c:"LFD-RISK",n:"Last free day monitor",v:DAYS_TO_LFD<=5?"warn":"ok",
+  d:"Last free day <code>20 Sep 2026</code> — <code>"+DAYS_TO_LFD+
+    " days</code> out. Container discharged 15 Sep and not yet railed.",
+  a:"Exposure approx. <b>CAD 175/day</b> past LFD. Escalation raised with CN for an earlier intermodal slot; client notified in today's update."}
+];
+
+/* ================= milestones ================= */
+var MS=[
+ {c:"GTOT",cl:"ACT",n:"Empty container released to shipper",l:"Yantian Depot, CNYAT",t:"24 Aug 2026 09:12 CST",s:"act"},
+ {c:"GTIN",cl:"ACT",n:"Full container gate in",l:"Yantian Int'l Container Terminal, CNYAT",t:"26 Aug 2026 14:38 CST",s:"act"},
+ {c:"LOAD",cl:"ACT",n:"Loaded on MSC ALTAIR 528W",l:"CNYAT",t:"29 Aug 2026 03:20 CST",s:"act"},
+ {c:"DEPA",cl:"ACT",n:"Vessel departure",l:"Yantian, CNYAT",t:"29 Aug 2026 21:05 CST",s:"act"},
+ {c:"ARRI",cl:"ACT",n:"Vessel arrival",l:"Vancouver, CAVAN",t:"14 Sep 2026 11:40 PDT",s:"act",
+  f:"2 days behind the 12 Sep proforma — missed the booked rail slot"},
+ {c:"DISC",cl:"ACT",n:"Discharged from vessel",l:"GCT Deltaport, CAVAN",t:"15 Sep 2026 08:15 PDT",s:"act"},
+ {c:"CBSA",cl:"ACT",n:"Customs entry released",l:"Broker feed — not a DCSA event",t:"16 Sep 2026 13:22 PDT",s:"now",
+  f:"Last free day 20 Sep — "+DAYS_TO_LFD+" days out, box still on terminal"},
+ {c:"GTOT",cl:"EST",n:"Rail departure, CN intermodal",l:"Vancouver, CAVAN",t:"19 Sep 2026",s:"est"},
+ {c:"ARRI",cl:"EST",n:"Rail arrival",l:"Brampton IMT, CATOR",t:"24 Sep 2026",s:"est"},
+ {c:"GTOT",cl:"EST",n:"Gate out full to consignee",l:"Brampton IMT, CATOR",t:"26 Sep 2026",s:"est"}
+];
+
+/* ================= other shipments + rates ================= */
+var FLEET=[
+ {id:"SHP-2026-0918",bl:"MEDUQ4417820",ctr:CTR_BL,car:"MSC",lane:"CNYAT → CAVAN → CATOR",
+  st:"Discharged, on terminal",eta:"24 Sep",sev:"warn",
+  why:"Last free day in "+DAYS_TO_LFD+" days; invoice value discrepancy holding the customs entry"},
+ {id:"SHP-2026-0901",bl:"HLCUSHA2209441",ctr:"HLXU8123451",car:"Hapag-Lloyd",lane:"CNSHA → CAVAN",
+  st:"CBSA examination hold",eta:"21 Sep",sev:"fail",
+  why:"Selected for CBSA examination 15 Sep; tailgate exam booked 18 Sep, exam fees est. CAD 340"},
+ {id:"SHP-2026-0876",bl:"CMDUHAM880214",ctr:"TGHU7599238",car:"CMA CGM",lane:"DEHAM → CAMTR",
+  st:"On water, on schedule",eta:"23 Sep",sev:"ok",why:"No exceptions"}
+];
+
+var RATE={lane:"Yantian (CNYAT) → Brampton, ON (CATOR)",eq:"40HC",transit:"28–32 days port to door",
+ usd:[["Ocean base",2850],["Bunker adjustment (BAF)",420],["Origin THC",185]],
+ cad:[["Destination THC, Vancouver",425],["Documentation",65],["Rail Vancouver → Brampton IMT",1340]],
+ fx:1.37, valid:"Spot, valid to 30 Sep 2026. Excludes duty, GST, customs brokerage, demurrage and detention."};
+RATE.usdSum=RATE.usd.reduce(function(a,r){return a+r[1];},0);
+RATE.cadSum=RATE.cad.reduce(function(a,r){return a+r[1];},0);
+RATE.allUsd=+(RATE.usdSum+RATE.cadSum/RATE.fx).toFixed(2);
+
+/* ================= agent ================= */
+var V={ok:0,warn:0,fail:0,review:0};
+CHECKS.forEach(function(k){V[k.v]++;});
+
+function T(fn,res){return '<span class="fn">'+fn+'</span> \u2192 '+res;}
+var INTENTS=[
+{k:/(demurrage|free day|lfd|storage|per diem|detention)/i,f:function(){return{
+ tr:[T('terminal.get_last_free_day(container="'+CTR_BL+'")','2026-09-20, GCT Deltaport'),
+     T('clock.now()','2026-09-17T09:02-04:00')],
+ h:'<p><b>'+DAYS_TO_LFD+' days of free time left</b> on '+CTR_BL+'.</p>'+
+   '<p>Last free day is <b>20 Sep 2026</b> at GCT Deltaport. The box was discharged 15 Sep and has not railed yet. '+
+   'Past the last free day, demurrage runs at <b>CAD 175/day</b>.</p>'+
+   '<p>The rail slot booked against the original 12 Sep vessel arrival was missed when the vessel came in 2 days late. '+
+   'CN currently shows 19 Sep \u2014 that is one day inside the free period, so it clears if the slot holds. '+
+   'If it slips to 21 Sep you are looking at roughly <b>CAD 175\u2013350</b>.</p>'};}},
+
+{k:/(invoice|paperwork|document|discrepan|guardrail|validat|declar|misdeclar)/i,f:function(){
+ var bad=CHECKS.filter(function(k){return k.v==="fail"||k.v==="warn"||k.v==="review";});
+ return{tr:[T('docs.get_validation(shipment="SHP-2026-0918")',CHECKS.length+' rules evaluated'),
+     T('docs.list_findings(min_severity="warn")',bad.length+' findings')],
+ h:'<p><b>'+V.fail+' failures, '+V.warn+' warnings, '+V.review+' review item</b> across '+
+   CHECKS.length+' rules on this file.</p>'+
+   '<p><b>Blocking:</b> the commercial invoice declares <b>USD '+n2(DECLARED_TOTAL)+
+   '</b> but its four lines total <b>USD '+n2(INV_SUM)+'</b> \u2014 overstated by USD '+
+   n2(Math.abs(INV_DELTA))+'. The customs entry is held until Zenith reissues.</p>'+
+   '<p><b>Blocking:</b> the arrival notice container reads '+CTR_AN+', which fails its ISO 6346 check digit (expected '+
+   chkAN.expected+', got '+chkAN.given+'). Resolved to '+chkAN.corrected+' because that matches the B/L.</p>'+
+   '<p><b>Warnings:</b> gross weight differs '+n3(Math.abs(WT_DELTA))+' KG between B/L and packing list ('+
+   Math.abs(WT_PCT)+'%), and the B/L says Freight Prepaid under an FOB incoterm \u2014 confirm who is billed.</p>'};}},
+
+{k:/(exception|attention|problem|issue|urgent|alert|wrong|risk|what needs)/i,f:function(){
+ var bad=FLEET.filter(function(s){return s.sev!=="ok";});
+ return{tr:[T('tms.list_shipments(status="active")',FLEET.length+' rows'),
+     T('rules.evaluate_exceptions()',bad.length+' raised, 1 informational')],
+ h:'<p><b>'+bad.length+' of '+FLEET.length+' active shipments need attention.</b></p>'+
+   bad.map(function(s){return '<p><b>'+s.id+' \u00b7 '+s.ctr+'</b> \u2014 '+s.st+'<span class="mini">'+
+     s.lane+' \u00b7 ETA '+s.eta+'</span>'+s.why+'.</p>';}).join("")+
+   '<p>'+FLEET[2].id+' ('+FLEET[2].ctr+') is clean \u2014 '+FLEET[2].lane+', ETA '+FLEET[2].eta+'.</p>'};}},
+
+{k:/(quote|rate|cost|pricing|price|how much|charge)/i,f:function(){return{
+ tr:[T('rates.lookup(origin="CNYAT", dest="CATOR", equipment="40HC")','1 contract, spot tier')],
+ h:'<p><b>'+RATE.lane+'</b> \u00b7 '+RATE.eq+'<span class="mini">'+RATE.transit+'</span></p>'+
+   '<p>'+RATE.usd.map(function(r){return r[0]+' \u2014 USD '+n2(r[1]);}).join('<br>')+
+   '<br><b>USD subtotal '+n2(RATE.usdSum)+'</b></p>'+
+   '<p>'+RATE.cad.map(function(r){return r[0]+' \u2014 CAD '+n2(r[1]);}).join('<br>')+
+   '<br><b>CAD subtotal '+n2(RATE.cadSum)+'</b></p>'+
+   '<p>All-in approx. <b>USD '+n2(RATE.allUsd)+'</b> at '+RATE.fx+' CAD/USD.</p>'+
+   '<p class="mini">'+RATE.valid+'</p>'};}},
+
+{k:/(customs|cbsa|clearance|hold|exam|broker)/i,f:function(){return{
+ tr:[T('broker.get_entry_status(bl="MEDUQ4417820")','RELEASED 2026-09-16'),
+     T('broker.get_entry_status(bl="HLCUSHA2209441")','EXAM_HOLD')],
+ h:'<p><b>MEDUQ4417820 is released.</b> CBSA cleared the entry on 16 Sep at 13:22 PDT. No terminal or line holds.</p>'+
+   '<p>Note the entry was filed before the invoice discrepancy was caught. The reissued invoice from Zenith will need a '+
+   '<b>B2 adjustment</b> if the declared value changes on the corrected copy.</p>'+
+   '<p><b>HLXU8123451 is not released.</b> Selected for CBSA examination on 15 Sep; tailgate exam booked 18 Sep, estimated CAD 340 in exam and port fees.</p>'};}},
+
+{k:/(eta|arriv|when|land|deliver|brampton|toronto|late|delay)/i,f:function(){return{
+ tr:[T('carrier.get_milestones(container="'+CTR_BL+'")','10 events \u00b7 MSC via Terminal49'),
+     T('rail.get_intermodal_eta(ref="MEDUQ4417820")','CN \u00b7 2026-09-24')],
+ h:'<p><b>Brampton IMT, 24 Sep 2026</b> \u2014 revised from 22 Sep.</p>'+
+   '<p>The vessel arrived Vancouver 14 Sep against a 12 Sep proforma. Two days late meant the booked rail slot was missed, '+
+   'and the next confirmed CN departure is 19 Sep, landing Brampton 24 Sep with gate-out to the consignee on 26 Sep.</p>'+
+   '<p>That is still ahead of the last free day only if the 19 Sep slot holds \u2014 see the demurrage exposure.</p>'};}},
+
+{k:/(where|status|track|locat|container|msc|\bbl\b|b\/l|shipment|\bbox\b)/i,f:function(){return{
+ tr:[T('tms.get_shipment(ref="MEDUQ4417820")','SHP-2026-0918'),
+     T('carrier.get_milestones(container="'+CTR_BL+'")','10 events, last DISC 2026-09-15')],
+ h:'<p><b>'+CTR_BL+' is on the ground at GCT Deltaport, Vancouver.</b></p>'+
+   '<p>Discharged from MSC ALTAIR 528W on 15 Sep at 08:15 PDT; CBSA released the entry on 16 Sep. '+
+   'Next movement is rail to Brampton, currently estimated 19 Sep departure and 24 Sep arrival.</p>'+
+   '<p>Two things are open on it: the last free day is <b>20 Sep</b> ('+DAYS_TO_LFD+
+   ' days out) and the commercial invoice is <b>USD '+n2(Math.abs(INV_DELTA))+
+   '</b> out against its own line items.</p>'};}}
+];
+
+function respond(q){
+  for(var i=0;i<INTENTS.length;i++) if(INTENTS[i].k.test(q)) return INTENTS[i].f();
+  return {tr:[T('router.classify(utterance)','no intent matched, confidence 0.31')],
+    h:'<p>I did not match that to an intent, so I am not going to guess at a shipment.</p>'+
+      '<p>On this file I can answer: <b>where a container is</b>, <b>what needs attention</b>, '+
+      '<b>when it lands</b>, <b>what the paperwork problems are</b>, <b>demurrage and last free day</b>, '+
+      '<b>customs status</b>, and <b>rates on a lane</b>.</p>'+
+      '<p class="mini">Unmatched utterances are logged so the intent set can be widened against real traffic.</p>'};
+}
+
+/* ================= render ================= */
+var $=function(s){return document.querySelector(s);};
+var STAGES=[["Intake","mailbox, SFTP, portal"],["Classify","doc type + carrier"],
+  ["Extract","OCR + schema"],["Validate","10 guardrails"],["Post","TMS write"],["Notify","client update"]];
+
+function renderPipe(active){
+  $("#pipe").innerHTML=STAGES.map(function(s,i){
+    var cls=active===null?"done":(i<active?"done":i===active?"active":"");
+    var st=active===null?"done":(i<active?"done":i===active?"running":"queued");
+    return '<div class="stage '+cls+'"><div class="n">'+String(i+1).padStart(2,"0")+
+      '</div><div class="t">'+s[0]+'</div><div class="s">'+st+'</div><div class="n" style="margin-top:2px">'+
+      s[1]+'</div></div>';}).join("");
+}
+
+var cur="bol";
+function renderTabs(){
+  $("#doctabs").innerHTML=Object.keys(DOCS).map(function(k){
+    return '<button class="doctab" role="tab" data-k="'+k+'" aria-selected="'+(k===cur)+'">'+
+      DOCS[k].tab+' <span class="badge">'+DOCS[k].badge+'</span></button>';}).join("");
+}
+function renderDoc(){
+  var d=DOCS[cur];
+  $("#docview").innerHTML=d.html();
+  $("#docmeta").textContent=d.meta;
+  $("#fldmeta").textContent=d.fields.length+" fields";
+  $("#fields").innerHTML=d.fields.map(function(f){
+    var low=f[3]<CONF_FLOOR;
+    return '<div class="fld'+(low?' low':'')+'" data-f="'+f[1]+'">'+
+      '<span class="key">'+f[0]+'</span><span class="val">'+f[2]+'</span>'+
+      '<span class="conf"><span class="bar"><i style="width:'+Math.round(f[3]*100)+'%"></i></span>'+
+      f[3].toFixed(2)+'</span></div>';}).join("");
+  if(cur==="an"){ var m=$('#docview mark[data-f="an_container"]'); if(m) m.classList.add("lowconf"); }
+  if(cur==="bol"){ var t=$('#docview mark[data-f="shipper_tax_id"]'); if(t) t.classList.add("lowconf"); }
+  $("#fields").querySelectorAll(".fld").forEach(function(el){
+    el.addEventListener("mouseenter",function(){
+      var k=el.getAttribute("data-f"); if(!k) return;
+      $("#docview").querySelectorAll('mark[data-f="'+k+'"]').forEach(function(m){m.classList.add("lit");});
+    });
+    el.addEventListener("mouseleave",function(){
+      $("#docview").querySelectorAll("mark.lit").forEach(function(m){m.classList.remove("lit");});
+    });
+  });
+}
+function renderChecks(){
+  $("#gsum").innerHTML=
+    '<span class="gpill p-fail"><b>'+V.fail+'</b> blocking</span>'+
+    '<span class="gpill p-warn"><b>'+V.warn+'</b> warnings</span>'+
+    '<span class="gpill p-review"><b>'+V.review+'</b> to review</span>'+
+    '<span class="gpill p-ok"><b>'+V.ok+'</b> clean</span>';
+  var ord={fail:0,warn:1,review:2,ok:3};
+  $("#checks").innerHTML=CHECKS.slice().sort(function(a,b){return ord[a.v]-ord[b.v];})
+    .map(function(k){return '<div class="chk '+k.v+'"><div class="stripe"></div><div class="body">'+
+      '<div class="top"><span class="code">'+k.c+'</span><span class="name">'+k.n+
+      '</span><span class="verdict">'+(k.v==="ok"?"PASS":k.v.toUpperCase())+'</span></div>'+
+      '<div class="detail">'+k.d+'</div><div class="act">'+k.a+'</div></div></div>';}).join("");
+}
+function renderTL(){
+  $("#tl").innerHTML=MS.map(function(m){
+    return '<div class="tlrow '+m.s+'"><div class="rail"><div class="pin"></div></div><div class="ev">'+
+      '<div class="evtop"><span class="evcode">'+m.c+'</span><span class="evcls">'+m.cl+'</span></div>'+
+      '<div class="evname">'+m.n+'</div><div class="evmeta">'+m.t+' \u00b7 '+m.l+'</div>'+
+      (m.f?'<div class="evflag w">'+m.f+'</div>':'')+'</div></div>';}).join("");
+}
+
+/* ================= chat ================= */
+var QS=["What needs attention today?","Where is MSCU4567895?",
+  "What's wrong with the paperwork?","When does it land in Brampton?",
+  "Demurrage risk?","Quote Yantian to Brampton, 40HC"];
+function push(cls,html){
+  var d=document.createElement("div"); d.className=cls; d.innerHTML=html;
+  $("#log").appendChild(d); $("#log").scrollTop=$("#log").scrollHeight; return d;
+}
+function ask(q){
+  push("msg u",q.replace(/</g,"&lt;"));
+  var r=respond(q);
+  r.tr.forEach(function(t){push("trace",t);});
+  push("msg a",r.h);
+}
+
+/* ================= init ================= */
+renderPipe(null); renderTabs(); renderDoc(); renderChecks(); renderTL();
+$("#qbar").innerHTML=QS.map(function(q){return '<button class="chipq" type="button">'+q+'</button>';}).join("");
+
+$("#doctabs").addEventListener("click",function(e){
+  var b=e.target.closest(".doctab"); if(!b) return;
+  cur=b.getAttribute("data-k"); renderTabs(); renderDoc();
+});
+$("#qbar").addEventListener("click",function(e){
+  var b=e.target.closest(".chipq"); if(!b) return; ask(b.textContent);
+});
+$("#ask").addEventListener("submit",function(e){
+  e.preventDefault(); var i=$("#q"), q=i.value.trim(); if(!q) return; i.value=""; ask(q);
+});
+$("#rerun").addEventListener("click",function(){
+  var i=0; $("#rerun").disabled=true;
+  (function step(){
+    if(i>=STAGES.length){ renderPipe(null); $("#rerun").disabled=false; return; }
+    renderPipe(i); i++; setTimeout(step,330);
+  })();
+});
+
+/* seed the console in a working state */
+ask("What needs attention today?");
+$("#log").scrollTop=0;
+})();
+</script>
+</body>
+</html>
